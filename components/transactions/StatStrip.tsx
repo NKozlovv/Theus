@@ -30,9 +30,17 @@ export function StatStrip({
   const outEUR = Math.max(0, spentEUR - refundedEUR);
   const net = inEUR - spentEUR + refundedEUR;
 
+  // Spell out the sum, so it's clear the headline figure is already after refunds.
+  const refundNote =
+    refundedEUR === 0
+      ? ''
+      : spentEUR >= refundedEUR
+        ? `${fmtEUR(spentEUR)} spent − ${fmtEUR(refundedEUR)} refunded`
+        : `${fmtEUR(spentEUR)} spent, ${fmtEUR(refundedEUR)} refunded`;
+
   const tiles = [
     { hue: 'var(--teal)', label: 'Money in', value: fmtEUR(inEUR), color: '#12a08c' },
-    { hue: 'var(--coral)', label: 'Money out', value: fmtEUR(outEUR === 0 ? 0 : -outEUR), color: '#d94a6f', sub: refundedEUR > 0 ? `${fmtEUR(refundedEUR)} refunded` : '' },
+    { hue: 'var(--coral)', label: 'Money out', value: fmtEUR(outEUR === 0 ? 0 : -outEUR), color: '#d94a6f', sub: refundNote },
     { hue: 'var(--navy)', label: 'Net', value: fmtEUR(net), color: '#151a2d' },
   ];
 
