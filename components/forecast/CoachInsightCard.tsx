@@ -32,7 +32,7 @@ export function CoachInsightCard({
         <div className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-indigo-dark">Next milestone</div>
         {avgNet <= 0 || !eta ? (
           <p className="mt-2 text-[17px] font-bold -tracking-[0.015em] leading-[1.4] text-ink">
-            Your YTD pace is breaking even or trending down. Once you log a few months of
+            Your average pace over the last 12 months is breaking even or trending down. Once you log a few months of
             net-positive activity, milestones will show up here.
           </p>
         ) : (

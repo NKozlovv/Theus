@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { Icon, type IconName } from '@/components/ui';
 import { useDismissable } from '@/components/ui/useDismissable';
 import { BudgetSwitcher } from './BudgetSwitcher';
+import { YearSelect } from './YearSelect';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 import { TheusMark } from '@/components/auth/TheusMark';
 import type { Budget } from '@/lib/supabase/types';
@@ -22,6 +23,9 @@ const TABS: { href: string; label: string }[] = [
   { href: '/investing', label: 'Investing' },
   { href: '/rsu', label: 'RSU' },
 ];
+
+/** Pages that follow the year picker; elsewhere it would do nothing, so it's hidden. */
+const YEAR_PAGES = ['/dashboard', '/categories', '/trends', '/forecast'];
 
 const MORE: { href: string; label: string; icon: IconName }[] = [
   { href: '/coach', label: 'Coach', icon: 'sparkle' },
@@ -40,7 +44,7 @@ function initialsFromEmail(email: string): string {
 
 const tabClass = (active: boolean) =>
   cn(
-    'whitespace-nowrap rounded-full px-[18px] py-[9px] text-[14px] font-semibold',
+    'whitespace-nowrap rounded-full px-[13px] py-[9px] text-[14px] font-semibold min-[1500px]:px-[18px]',
     'transition-[background,color,transform,box-shadow] duration-200 ease-theus',
     active
       ? 'bg-indigo text-white [box-shadow:0_8px_20px_rgba(74,92,224,.35)]'
@@ -61,10 +65,15 @@ export function TopNav({
   email,
   budgets,
   activeBudgetId,
+  years,
+  year,
 }: {
   email: string;
   budgets: Budget[];
   activeBudgetId: string;
+  /** Years with data, newest first. */
+  years: number[];
+  year: number;
 }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -129,16 +138,18 @@ export function TopNav({
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5">
+        {years.length > 1 && YEAR_PAGES.some(isActive) ? <YearSelect years={years} selected={year} /> : null}
         <div ref={accountRef} className="relative">
           <button
             type="button"
             onClick={() => setAccountOpen((v) => !v)}
-            className="flex items-center gap-2 rounded-full bg-white/70 py-[5px] pl-[5px] pr-[14px] transition-colors duration-200 hover:bg-white"
+            aria-label={`Account: ${email}`}
+            className="flex items-center gap-2 rounded-full bg-white/70 p-[5px] transition-colors duration-200 hover:bg-white min-[1400px]:pr-[14px]"
           >
             <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[linear-gradient(135deg,#4a5ce0,#1fb9a4)] text-[12px] font-bold text-white">
               {initials}
             </span>
-            <span className="max-w-[140px] truncate text-[13px] font-semibold text-ink">{email}</span>
+            <span className="hidden max-w-[140px] truncate text-[13px] font-semibold text-ink min-[1400px]:inline">{email}</span>
           </button>
 
           {accountOpen ? (

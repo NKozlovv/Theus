@@ -6,6 +6,7 @@ import { categoryColor } from '@/lib/categoryColor';
 import { fmtCurrency, fmtEUR, signedAmount, txToEUR } from '@/lib/money';
 import { groupTransactionsByDate } from '@/lib/transactions/grouping';
 import { isUncategorised } from '@/lib/transactions/constants';
+import { splitRemainder, splitTotal } from '@/lib/transactions/splits';
 import { pairTransfers, type Transfer } from '@/lib/transactions/transfers';
 import { cn } from '@/lib/utils';
 import type { Account, Transaction } from '@/lib/supabase/types';
@@ -20,9 +21,13 @@ import type { Account, Transaction } from '@/lib/supabase/types';
  *
  * The two legs of a transfer show as one row. Clicking it opens the legs
  * underneath for editing; its checkbox selects both.
+ *
+ * A split transaction is one row with its parts always listed underneath,
+ * the unassigned rest included. Clicking any of them edits the whole split.
  */
 export function DayGroupedList({
   transactions,
+  splits,
   accounts,
   budgetFxRate,
   selectedIds,
@@ -31,6 +36,8 @@ export function DayGroupedList({
   now,
 }: {
   transactions: Transaction[];
+  /** split_id → every part, including ones the current filter hides. */
+  splits: Map<string, Transaction[]>;
   accounts: Account[];
   budgetFxRate: number;
   selectedIds: Set<string>;
@@ -207,6 +214,107 @@ export function DayGroupedList({
     );
   }
 
+  function renderSplit(splitId: string, shown: Transaction[]) {
+    const all = splits.get(splitId) ?? shown;
+    const first = all[0]!;
+    const total = splitTotal(all);
+    const isRefund = first.type === 'expense' && total < 0;
+    const whole = { ...first, amount: total };
+    const moneyIn = signedAmount(whole) > 0;
+    const unassigned = splitRemainder(total, all.filter((p) => !isUncategorised(p.category)).map((p) => ({ amount: Math.abs(p.amount) })));
+    const isSelected = shown.every((p) => selectedIds.has(p.id));
+
+    function toggleShown() {
+      for (const p of shown) {
+        if (selectedIds.has(p.id) === isSelected) onToggleSelect(p.id);
+      }
+    }
+
+    return (
+      <div className="my-1 rounded-[20px] bg-white/[0.38] pb-2">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => onEdit(first)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onEdit(first);
+          }}
+          className={rowClass(isSelected)}
+        >
+          <SelectBox selected={isSelected} label="split transaction" onToggle={toggleShown} />
+          {/* The parts' colours, sized by their share. */}
+          <span className="flex h-10 w-10 shrink-0 flex-col overflow-hidden rounded-[14px]" aria-hidden>
+            {all.map((p) => (
+              <span key={p.id} style={{ flexGrow: Math.abs(p.amount), background: partHue(p) }} />
+            ))}
+          </span>
+          <span className="flex min-w-0 flex-col items-start">
+            <span className="w-full truncate text-[14.5px] font-semibold text-ink">
+              {first.comment?.trim() || 'No description'}
+            </span>
+            <span className="w-full truncate text-[12px] font-medium text-ink-mute">
+              {isRefund ? 'Refund · ' : ''}
+              {shown.length < all.length ? `Showing ${shown.length} of ${all.length} parts` : `${all.length} parts`}
+            </span>
+          </span>
+          <span className="flex min-w-0 flex-col items-start">
+            <span className="inline-block max-w-full truncate rounded-full bg-[rgba(74,92,224,.12)] px-[11px] py-[5px] text-[11.5px] font-bold text-indigo-dark">
+              Split
+            </span>
+          </span>
+          <span className="truncate text-[12px] font-bold tabular-nums text-[#a4670e]">
+            {unassigned > 0 ? `${fmtCurrency(unassigned, first.currency)} unassigned` : ''}
+          </span>
+          <span className="truncate text-[12.5px] font-semibold text-ink-mute">
+            {accById.get(first.account_id ?? '')?.name ?? '—'}
+          </span>
+          <span className="flex min-w-[110px] flex-col items-end">
+            <span
+              className="text-[15.5px] font-extrabold tabular-nums"
+              style={{ color: moneyIn ? 'var(--in)' : 'var(--ink)' }}
+            >
+              {moneyIn ? '+' : '−'}
+              {fmtCurrency(Math.abs(total), first.currency)}
+            </span>
+            {first.currency !== 'EUR' ? (
+              <span className="text-[11px] font-semibold tabular-nums text-ink-mute">
+                ≈ {fmtEUR(signedAmount({ type: first.type, amount: txToEUR(whole, budgetFxRate) }))}
+              </span>
+            ) : null}
+          </span>
+        </div>
+
+        <ul className="ml-[72px] mr-[18px] border-l-2 border-indigo/20 pl-2">
+          {shown.map((p) => {
+            const rest = isUncategorised(p.category);
+            return (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => onEdit(p)}
+                  className="flex w-full items-center gap-2.5 rounded-[12px] px-2.5 py-[7px] text-left transition-colors duration-[160ms] hover:bg-white/[0.85]"
+                >
+                  <span className="h-[9px] w-[9px] shrink-0 rounded-full" style={{ background: partHue(p) }} />
+                  <span className={cn('truncate text-[13px] font-semibold', rest ? 'text-[#a4670e]' : 'text-ink')}>
+                    {rest ? 'Uncategorised' : p.category}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink-mute">
+                    {[p.subcategory, p.trip].filter(Boolean).join(' · ')}
+                  </span>
+                  <span
+                    className={cn('shrink-0 text-[13.5px] font-bold tabular-nums', rest ? 'text-[#a4670e]' : 'text-ink-soft')}
+                  >
+                    {fmtCurrency(Math.abs(p.amount), p.currency)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div className="glass !rounded-[26px] p-2">
       {groups.map((group) => (
@@ -221,6 +329,9 @@ export function DayGroupedList({
 
           {pairTransfers(group.items).map((entry) => {
             if (entry.kind === 'tx') return renderTx(entry.tx);
+            if (entry.kind === 'split') {
+              return <Fragment key={entry.splitId}>{renderSplit(entry.splitId, entry.parts)}</Fragment>;
+            }
             const { from, to } = entry.transfer;
             const key = `${from.id}:${to.id}`;
             const isOpen = openTransfers.has(key);
@@ -240,6 +351,11 @@ export function DayGroupedList({
       ))}
     </div>
   );
+}
+
+/** Amber for the unassigned rest, so it stands out from the categories. */
+function partHue(p: Transaction): string {
+  return isUncategorised(p.category) ? 'var(--amber)' : categoryColor(p.category!.trim());
 }
 
 function rowClass(selected: boolean): string {

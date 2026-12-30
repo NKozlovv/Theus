@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui';
 import { fmtEUR } from '@/lib/money';
 import { categoryColor, tint } from '@/lib/categoryColor';
 import { cn } from '@/lib/utils';
+import { rollingAverage } from '@/lib/categories/monthlyTrend';
 import type { CategoryTrendRow, SubcategoryTrendRow, TrendMonth } from '@/lib/categories/monthlyTrend';
 
 const NAME_COL = 'minmax(160px,1.3fr)';
@@ -13,7 +14,7 @@ const STAT_COL = 'minmax(64px,84px)';
 /**
  * The category × month matrix — design_handoff_theus_rehaul README
  * "4. Trends". Exactly two hues (--in / --out), both measured against a
- * *row's own* average across the shown months — depth is distance from
+ * *row's own* 12-month average (lib/activeMonths.ts) — depth is distance from
  * that category's average, not spend volume. The category hue survives
  * only as the 10px dot in the row label.
  *
@@ -34,10 +35,10 @@ export function TrendTable({
   avgMonths,
 }: {
   rows: CategoryTrendRow[];
-  /** Includes one leading month used only as the first visible column's delta baseline. */
+  /** Includes earlier months that aren't shown: the first column's delta baseline and the rest of the 12-month average. */
   months: TrendMonth[];
   visibleCount: number;
-  /** Visible months that have any data — the Avg divisor (lib/activeMonths.ts). */
+  /** Of the last 12 months, how many have any data — the Avg divisor. */
   avgMonths: number;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -67,7 +68,7 @@ export function TrendTable({
       (s, v) => s + v,
       0,
     );
-    const avg = avgMonths > 0 ? visibleTotal / avgMonths : 0;
+    const avg = rollingAverage(values, avgMonths);
     return { visibleTotal, avg };
   }
 
@@ -76,7 +77,7 @@ export function TrendTable({
     return rows.reduce((s, r) => s + (r.values[idx] ?? 0), 0);
   });
   const footerTotal = footer.reduce((s, v) => s + v, 0);
-  const footerAvg = avgMonths > 0 ? footerTotal / avgMonths : 0;
+  const footerAvg = rows.reduce((s, r) => s + rollingAverage(r.values, avgMonths), 0);
 
   return (
     <div className="glass !rounded-[26px] p-2">
@@ -91,7 +92,7 @@ export function TrendTable({
           </span>
         ))}
         <span className="whitespace-nowrap text-right text-[11px] font-bold uppercase tracking-[0.1em] text-ink-mute">
-          Avg
+          12-mo avg
         </span>
         <span className="whitespace-nowrap text-right text-[11px] font-bold uppercase tracking-[0.1em] text-ink-mute">
           Year

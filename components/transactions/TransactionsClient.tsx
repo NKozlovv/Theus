@@ -8,6 +8,7 @@ import { StatStrip } from './StatStrip';
 import { TransactionsTable } from './TransactionsTable';
 import { AddTransactionButton } from './AddTransactionButton';
 import { UNCATEGORISED, isUncategorised } from '@/lib/transactions/constants';
+import { countWhole, splitGroups } from '@/lib/transactions/splits';
 import type { Account, Category, Subcategory, Transaction } from '@/lib/supabase/types';
 
 const PAGE_SIZE = 150;
@@ -77,11 +78,15 @@ export function TransactionsClient({
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [allTransactions]);
 
+  const splits = useMemo(() => splitGroups(allTransactions), [allTransactions]);
+
   const filtered = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
     const rows = allTransactions.filter((t) => {
       if (filters.type === 'refund') {
         if (t.type !== 'expense' || t.amount >= 0) return false;
+      } else if (filters.type === 'split') {
+        if (!t.split_id) return false;
       } else if (filters.type !== 'All' && t.type !== filters.type) return false;
       if (filters.account !== 'All' && t.account_id !== filters.account) return false;
       if (filters.category !== 'All') {
@@ -90,25 +95,33 @@ export function TransactionsClient({
         if (!matchesUncategorised && !matchesNamed) return false;
       }
       if (filters.subcategory !== 'All' && t.subcategory !== filters.subcategory) return false;
-      if (filters.month !== 'All' && t.date.slice(0, 7) !== filters.month) return false;
+      if (filters.month !== 'All' && !t.date.startsWith(filters.month)) return false;
       if (q && !(t.comment ?? '').toLowerCase().includes(q)) return false;
       return true;
     });
 
     return [...rows].sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-      return a.created_at < b.created_at ? 1 : -1;
+      if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1;
+      // Keeps the parts of a split next to each other.
+      return (a.split_id ?? '').localeCompare(b.split_id ?? '');
     });
   }, [allTransactions, filters]);
 
-  const visible = filtered.slice(0, visibleCount);
+  // Never cut a split in half at the end of the page.
+  let end = Math.min(visibleCount, filtered.length);
+  while (end > 0 && end < filtered.length && filtered[end]!.split_id && filtered[end]!.split_id === filtered[end - 1]!.split_id) {
+    end++;
+  }
+  const visible = filtered.slice(0, end);
+  const shownCount = countWhole(filtered);
   const hasMore = filtered.length > visible.length;
 
   return (
     <>
       <PageHeader
         title="Transactions"
-        meta={`${filtered.length} record${filtered.length === 1 ? '' : 's'} · ${periodLabel}`}
+        meta={`${shownCount} record${shownCount === 1 ? '' : 's'} · ${periodLabel}`}
         actions={<AddTransactionButton />}
       />
 
@@ -122,12 +135,13 @@ export function TransactionsClient({
         months={months}
         value={filters}
         onChange={updateFilters}
-        shown={filtered.length}
-        total={allTransactions.length}
+        shown={shownCount}
+        total={countWhole(allTransactions)}
       />
 
       <TransactionsTable
         transactions={visible}
+        splits={splits}
         accounts={accounts}
         expenseCats={expenseCats}
         incomeCats={incomeCats}

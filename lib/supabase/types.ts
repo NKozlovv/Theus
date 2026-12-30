@@ -116,6 +116,8 @@ export interface Transaction {
   /** Trip label — only ever set when `category` is the Travel category; see lib/transactions/constants.ts's isTravelCategory(). */
   trip: string | null;
   account_id: string | null;
+  /** Shared by the parts of a split transaction (lib/transactions/splits.ts). Absent until docs/split-transactions-migration.sql has run. */
+  split_id?: string | null;
   comment: string | null;
   created_by: string | null;
   created_at: string;

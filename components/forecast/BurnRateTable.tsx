@@ -9,14 +9,19 @@ export function BurnRateTable({
   head,
   rows,
   monthsElapsed,
-  emptyMessage = 'No data this year yet.',
+  monthLabel,
+  totalLabel = '12 months at this pace',
+  emptyMessage = 'No data yet.',
   totalsTone,
 }: {
   title: string;
   subtitle?: string;
   head: string;
   rows: BurnRateRow[];
+  /** Months with data behind the averages. */
   monthsElapsed: number;
+  monthLabel: string;
+  totalLabel?: string;
   emptyMessage?: string;
   totalsTone: 'pos' | 'neg';
 }) {
@@ -38,8 +43,8 @@ export function BurnRateTable({
               <tr>
                 <Th align="left">{head}</Th>
                 <Th>Avg / mo</Th>
-                <Th>This month</Th>
-                <Th>Year at this pace</Th>
+                <Th>{monthLabel}</Th>
+                <Th>{totalLabel}</Th>
                 <Th align="right" last>
                   Active
                 </Th>

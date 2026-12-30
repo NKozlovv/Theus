@@ -39,6 +39,32 @@ export function activeMonthCount(active: Set<string>, year: number, endMonth: nu
 }
 
 /**
+ * The 12 months ending with (year, month) — what every monthly average covers,
+ * so averages carry on through New Year instead of restarting in January. For
+ * a finished year that is exactly its Jan–Dec.
+ */
+export function rollingYear(active: Set<string>, year: number, month: number): RollingYear {
+  const to = monthKey(year, month);
+  const from = month === 11 ? monthKey(year, 0) : monthKey(year - 1, month + 1);
+  let months = 0;
+  for (const key of active) if (key >= from && key <= to) months++;
+  return { from, to, months };
+}
+
+export interface RollingYear {
+  /** 'YYYY-MM', inclusive. */
+  from: string;
+  to: string;
+  /** Months in the range that have data — the divisor for averages. */
+  months: number;
+}
+
+export function inRollingYear(window: RollingYear, date: string): boolean {
+  const key = date.slice(0, 7);
+  return key >= window.from && key <= window.to;
+}
+
+/**
  * The last completed calendar month that actually has data — the plain
  * calendar `workingMonth(now)` when it does, else the nearest earlier month
  * that does (looking back up to a year). Falls back to the calendar month

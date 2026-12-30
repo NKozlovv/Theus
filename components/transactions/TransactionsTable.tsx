@@ -9,6 +9,7 @@ import {
   bulkUpdateTransactionsAction,
   createTransactionAction,
   deleteTransactionAction,
+  saveSplitTransactionAction,
   updateTransactionAction,
   type TxInput,
 } from '@/app/actions/transactions';
@@ -18,6 +19,8 @@ import { BulkActionBar } from './BulkActionBar';
 import { BulkEditModal } from './BulkEditModal';
 import { fmtCurrency, fmtEUR, signedAmount, txToEUR } from '@/lib/money';
 import { dateDisplay } from '@/lib/date';
+import { isUncategorised } from '@/lib/transactions/constants';
+import { splitTotal, type SplitPart } from '@/lib/transactions/splits';
 import type { Account, Category, Transaction } from '@/lib/supabase/types';
 
 type Mode =
@@ -30,6 +33,7 @@ type Mode =
 
 export function TransactionsTable({
   transactions,
+  splits,
   accounts,
   expenseCats,
   incomeCats,
@@ -40,6 +44,8 @@ export function TransactionsTable({
   budgetFxRate,
 }: {
   transactions: Transaction[];
+  /** split_id → every part, including ones the current filter hides. */
+  splits: Map<string, Transaction[]>;
   accounts: Account[];
   expenseCats: Category[];
   incomeCats: Category[];
@@ -76,6 +82,14 @@ export function TransactionsTable({
     [transactions, selectedIds],
   );
 
+  const partsOf = (tx: Transaction) => (tx.split_id ? splits.get(tx.split_id) : undefined);
+
+  // A split is always deleted whole, even when a filter shows only some parts.
+  const selectedSplitCount = useMemo(
+    () => new Set(transactions.filter((t) => t.split_id && selectedIds.has(t.id)).map((t) => t.split_id)).size,
+    [transactions, selectedIds],
+  );
+
   function toggleOne(id: string) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -85,8 +99,11 @@ export function TransactionsTable({
     });
   }
 
-  async function handleCreate(input: TxInput) {
-    const res = await createTransactionAction(input);
+  async function handleCreate(input: TxInput, parts: SplitPart[]) {
+    const res =
+      parts.length > 0
+        ? await saveSplitTransactionAction(null, { ...input, parts })
+        : await createTransactionAction(input);
     if (res.ok) {
       setMode({ kind: 'idle' });
       router.refresh();
@@ -94,12 +111,18 @@ export function TransactionsTable({
     return res;
   }
 
-  async function handleUpdate(id: string, input: TxInput) {
+  async function handleUpdate(tx: Transaction, input: TxInput, parts: SplitPart[]) {
     const { budget_id: _ignored, ...patch } = input;
     void _ignored;
-    const res = await updateTransactionAction(id, patch);
+    const res =
+      tx.split_id || parts.length > 0
+        ? await saveSplitTransactionAction(tx.id, { ...input, parts })
+        : await updateTransactionAction(tx.id, patch);
     if (res.ok) {
       setMode({ kind: 'idle' });
+      // Saving a split replaces its rows, so their old ids can't stay selected.
+      const stale = partsOf(tx) ?? [tx];
+      setSelectedIds((prev) => new Set([...prev].filter((id) => !stale.some((t) => t.id === id))));
       router.refresh();
     }
     return res;
@@ -148,6 +171,7 @@ export function TransactionsTable({
       ) : (
         <DayGroupedList
           transactions={transactions}
+          splits={splits}
           accounts={accounts}
           budgetFxRate={budgetFxRate}
           selectedIds={selectedIds}
@@ -196,7 +220,8 @@ export function TransactionsTable({
               defaults={{
                 date: mode.tx.date,
                 type: mode.tx.type,
-                amount: mode.tx.amount,
+                amount: splitTotal(partsOf(mode.tx) ?? [mode.tx]),
+                parts: partsOf(mode.tx)?.filter((p) => !isUncategorised(p.category)),
                 currency: mode.tx.currency,
                 account_id: mode.tx.account_id,
                 category: mode.tx.category,
@@ -205,7 +230,7 @@ export function TransactionsTable({
                 comment: mode.tx.comment,
               }}
               submitLabel="Save changes"
-              onSubmit={(input) => handleUpdate(mode.tx.id, input)}
+              onSubmit={(input, parts) => handleUpdate(mode.tx, input, parts)}
               onCancel={() => setMode({ kind: 'idle' })}
             />
             <div className="flex justify-between border-t border-white/60 pt-4">
@@ -235,7 +260,8 @@ export function TransactionsTable({
               </Mono>
               <div className="mt-1 text-ink">{mode.tx.comment || '(no description)'}</div>
               <div className="mt-1 text-ink-soft">
-                {fmtCurrency(mode.tx.amount, mode.tx.currency)} · {mode.tx.type}
+                {fmtCurrency(splitTotal(partsOf(mode.tx) ?? [mode.tx]), mode.tx.currency)} · {mode.tx.type}
+                {mode.tx.split_id ? ' · all parts of the split' : ''}
               </div>
             </div>
             <div className="flex justify-end gap-2">
@@ -275,6 +301,12 @@ export function TransactionsTable({
       >
         <div className="flex flex-col gap-4">
           <p className="text-[13px] text-ink-soft">Selected net: {fmtEUR(selectedNetEUR)}.</p>
+          {selectedSplitCount > 0 ? (
+            <p className="text-[13px] font-semibold text-out">
+              {selectedSplitCount === 1 ? 'One selected transaction is split' : `${selectedSplitCount} selected transactions are split`}
+              : every part is deleted, including any the current filter hides.
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setMode({ kind: 'idle' })}>
               Cancel

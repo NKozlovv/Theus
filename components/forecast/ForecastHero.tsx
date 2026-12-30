@@ -6,64 +6,70 @@ import type { ProjectionPoint } from '@/lib/forecast/projection';
 /**
  * Forecast hero — title, three KPI tiles, and the balance chart, all in
  * one glass card. No horizon picker: the projection always runs to
- * year-end at the average pace through the working month (same anchor as
+ * 31 December at the average pace through the working month (same anchor as
  * Overview's own EOY figure — see app/(app)/forecast/page.tsx), so there's
- * nothing left for a toggle to change.
+ * nothing left for a toggle to change. For a past year it shows where the
+ * year started and ended.
  */
 export function ForecastHero({
   avgNet,
-  monthsElapsed,
+  avgMonths,
   year,
-  todayBalance,
+  isPast,
+  startBalance,
   eoyBalance,
   points,
 }: {
   avgNet: number;
-  monthsElapsed: number;
+  /** Months with data behind the average. */
+  avgMonths: number;
+  /** The year whose 31 December `eoyBalance` is for. */
   year: number;
-  todayBalance: number;
+  isPast: boolean;
+  /** Balance right now, or where a past year started. */
+  startBalance: number;
   eoyBalance: number;
   points: ProjectionPoint[];
 }) {
   const now = new Date();
-  const eoyDelta = eoyBalance - todayBalance;
+  const eoyDelta = eoyBalance - startBalance;
   const avgIsPos = avgNet >= 0;
   const forwardMonths = points.filter((p) => p.projected).length;
 
   return (
     <section className="glass flex flex-col gap-5 !rounded-[34px] p-[24px] px-[26px]">
       <div>
-        <h1 className="text-[26px] font-extrabold -tracking-[0.03em] text-ink">Forecast</h1>
+        <h1 className="text-[26px] font-extrabold -tracking-[0.03em] text-ink">{isPast ? `${year} in review` : 'Forecast'}</h1>
       </div>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-3">
         <KpiTile
-          label="Balance today"
-          value={fmtEUR(todayBalance)}
-          sub={`Real net worth · ${dateDisplay(dateToISO(now))}`}
+          label={isPast ? `Start of ${year}` : 'Balance today'}
+          value={fmtEUR(startBalance)}
+          sub={isPast ? `Balance on 31 Dec ${year - 1}` : `Real net worth · ${dateDisplay(dateToISO(now))}`}
         />
         <KpiTile
-          label={`Projected 31 Dec ${year}`}
+          label={isPast ? `End of ${year}` : `Projected 31 Dec ${year}`}
           value={fmtEUR(eoyBalance)}
           valueColor={eoyDelta >= 0 ? 'var(--in)' : 'var(--out)'}
-          sub={`${eoyDelta >= 0 ? '+' : '−'}${fmtEUR(Math.abs(eoyDelta))} vs today`}
+          sub={`${eoyDelta >= 0 ? '+' : '−'}${fmtEUR(Math.abs(eoyDelta))} ${isPast ? 'over the year' : 'vs today'}`}
           subColor={eoyDelta >= 0 ? 'var(--in)' : 'var(--out)'}
         />
         <KpiTile
           label="Average monthly net"
           value={`${avgIsPos ? '+' : '−'}${fmtEUR(Math.abs(avgNet))}`}
-          sub={`Across ${monthsElapsed} month${monthsElapsed === 1 ? '' : 's'} with data in ${year}`}
+          sub={avgMonths === 12 ? `Over ${isPast ? `all of ${year}` : 'the last 12 months'}` : `Over the ${avgMonths} month${avgMonths === 1 ? '' : 's'} with data`}
         />
       </div>
 
       <div className="glass-inner flex flex-col gap-3 !rounded-[22px] p-4 px-[22px]">
         <div className="flex flex-wrap items-baseline justify-between gap-[14px]">
           <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-ink-mute">
-            Balance · 12 months back, {forwardMonths} to year-end
+            {isPast ? `Balance through ${year}` : `Balance · 12 months back, ${forwardMonths} ahead to 31 Dec ${year}`}
           </span>
           <div className="flex flex-wrap gap-4">
             <Legend color="var(--indigo)" dashed={false} label="Recorded" />
-            <Legend color="var(--teal)" dashed label="Projected at your average pace" />
+            {isPast ? null : <Legend color="var(--teal)" dashed label="Projected at your average pace" />}
           </div>
         </div>
         <ForecastLine points={points} height={280} />

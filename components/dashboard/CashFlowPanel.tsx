@@ -17,7 +17,7 @@ const LABEL_H = 23;
 
 /**
  * Cash flow panel — left cell of the Overview's second row. Twelve
- * months (real + YTD-average-projected), a y-axis instead of per-bar
+ * months (real + projected at the 12-month average), a y-axis instead of per-bar
  * labels (design_handoff_theus_rehaul README "Block 2 — cash flow +
  * spending mix"): with 12 columns there isn't room for two always-on
  * figures per column, so the axis carries the scale and a themed
@@ -51,18 +51,20 @@ export function CashFlowPanel({
         <div>
           <div className="text-[19px] font-bold -tracking-[0.02em] text-ink">Cash flow</div>
           <div className="mt-1 text-[12.5px] font-medium text-ink-mute">
-            YTD in {fmtEUR(ytdIncome, { decimals: 0 })} · out {fmtEUR(ytdExpense, { decimals: 0 })} · net{' '}
+            {year} in {fmtEUR(ytdIncome, { decimals: 0 })} · out {fmtEUR(ytdExpense, { decimals: 0 })} · net{' '}
             {ytdNet >= 0 ? '+' : ''}
-            {fmtEUR(ytdNet, { decimals: 0 })} · {year} projected
+            {fmtEUR(ytdNet, { decimals: 0 })}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-3.5">
           <LegendSwatch color="var(--teal)">Income</LegendSwatch>
           <LegendSwatch color="var(--coral)">Spending</LegendSwatch>
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-soft">
-            <span className="h-[10px] w-[10px] rounded-[3px] border border-dashed border-ink-mute" />
-            Projected
-          </span>
+          {months.some((m) => m.projected) ? (
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-soft">
+              <span className="h-[10px] w-[10px] rounded-[3px] border border-dashed border-ink-mute" />
+              Projected
+            </span>
+          ) : null}
         </div>
       </div>
 

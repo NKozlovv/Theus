@@ -2,7 +2,7 @@ import { fmtEUR } from '@/lib/money';
 import type { CategorySummary } from '@/lib/categories/summary';
 
 /**
- * Three stat cards — Spent / YTD average / pace vs average (design_handoff_
+ * Stat cards — Spent / 12-month average / pace vs average / year total (design_handoff_
  * theus_rehaul README "Categories"). Same glass-card construction as the
  * Transactions stat strip. Expense categories only — income has its own
  * recap section below the table.
@@ -10,9 +10,11 @@ import type { CategorySummary } from '@/lib/categories/summary';
 export function CategoriesSummaryCard({
   summaries,
   monthLabel,
+  year,
 }: {
   summaries: CategorySummary[];
   monthLabel: string;
+  year: number;
 }) {
   const totalThisMonth = summaries.reduce((s, x) => s + x.thisMonth, 0);
   const totalAvg = summaries.reduce((s, x) => s + x.avgMonthly, 0);
@@ -21,12 +23,18 @@ export function CategoriesSummaryCard({
 
   const tiles = [
     { hue: 'var(--coral)', label: `Spent · ${monthLabel}`, value: fmtEUR(totalThisMonth, { decimals: 0 }), color: '#d94a6f' },
-    { hue: 'var(--indigo)', label: 'YTD average', value: fmtEUR(totalAvg, { decimals: 0 }), color: '#3a49c4' },
+    { hue: 'var(--indigo)', label: '12-month average', value: fmtEUR(totalAvg, { decimals: 0 }), color: '#3a49c4' },
     {
       hue: over ? 'var(--amber)' : 'var(--teal)',
       label: over ? 'Over pace by' : 'Under pace by',
       value: `${pace >= 0 ? '+' : ''}${fmtEUR(pace, { decimals: 0 })}`,
       color: over ? '#d94a6f' : '#12a08c',
+    },
+    {
+      hue: 'var(--navy)',
+      label: `Spent · ${year}`,
+      value: fmtEUR(summaries.reduce((s, x) => s + x.ytd, 0), { decimals: 0 }),
+      color: '#151a2d',
     },
   ];
 

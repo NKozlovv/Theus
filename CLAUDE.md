@@ -119,6 +119,7 @@ ever needed. See `docs/security-audit.md`.
 - **`categories`** — per budget, kind ∈ {'expense', 'income'}
 - **`subcategories`** — per category. Also **`is_fixed_cost`** (boolean, default false, added 2026-09-19) — Trips page cost-type split (see below); only meaningful for subcategories under the Travel category, set via a toggle in that category's drill-down modal.
 - **`transactions`** — per budget (date, type ∈ {'expense','income','adjustment'}, amount, currency, **fx_rate**, category (text), subcategory (text), **trip** (text, nullable), account_id, comment, created_by, created_at, updated_at)
+  - **`split_id`** (uuid, nullable; `docs/split-transactions-migration.sql`, 2026-12-30) — shared by the parts of a split transaction, see §8l.
   - `fx_rate` column was added later via ALTER TABLE. It stores the USD→EUR rate in effect on the transaction's date. Null for EUR tx.
   - `trip` was added in the v4 rehaul (branch `claude/design-handoff-implementation-724101`, "Add trip tagging for Travel-category transactions"). Free-text trip label, only ever set when `category` is exactly `'Travel'` (`lib/transactions/constants.ts`'s `TRAVEL_CATEGORY`/`isTravelCategory`/`enforceTripRule` — every write path that touches `category` nulls `trip` out if the new category isn't Travel). There is no `trips` table; a trip **is** just this text value shared across transactions, autocompleted from prior values (`TripField.tsx`).
 - **`trip_details`** — added 2026-09-19 for the Trips page (`/trips`). One row per (budget_id, trip): `travelers` (integer, default 1), plus **`start_date`/`end_date`** (date, nullable, added same day as a follow-up) — an explicit override for the trip's date range. Null until the user sets them via the page's "edit trip" modal; `lib/trips/summary.ts` falls back to a guess (earliest/latest tagged transaction date) until then, since a transaction's date is when money moved, not necessarily a day you were on the trip (a flight bought weeks ahead would otherwise stretch the guess back to the booking date). PK is `(budget_id, trip)` rather than an id, matching `trip`'s own name-not-id identity above.
@@ -185,7 +186,7 @@ Active at the new app's `/`. Routes under `app/(app)/`:
 - `/categories` — expense + income panels with subcategories, per-row
   this-month + YTD totals, full CRUD
 - `/trends` — spend by category & subcategory, one column per month,
-  cells color-coded by month-over-month change (±10% dead zone)
+  cells color-coded against the row's 12-month average
 - `/forecast` — projected EOY balance, YTD averages, forecast bars
   (actual + projected), per-category burn-rate tables
 - `/import` — Sparkasse CSV import (ported from legacy v0.9.3/v0.9.4,
@@ -476,6 +477,40 @@ a positive adjustment).
 Investing lots can be `sell` (run `docs/investing-sells-migration.sql`); cost
 basis is FIFO (`lib/investing/calc.ts`). "Cash at IB" = balance of the EUR
 account named IB − net cash spent on lots.
+
+### 8l. Split transactions (2026-12-30)
+
+One purchase over several categories = several ordinary rows sharing a
+`split_id`, adding up to the original amount (`lib/transactions/splits.ts`).
+Totals need no special-casing. The user's explicit choice: whatever isn't
+assigned becomes its **own uncategorised row** (never folded into another
+category), and a split is always shown expanded in Transactions.
+
+- Write splits only through `saveSplitTransactionAction` →
+  `save_split_transaction` (DB function, swaps all rows atomically).
+- Date/account/deletion always apply to the whole split — `withSplitSiblings()`
+  in `app/actions/transactions.ts` — or balances stop matching the bank.
+- Anything matching rows to a bank statement or counting transactions goes
+  through `mergeSplits()` / `countWhole()`.
+
+### 8m. Years (2026-12-30)
+
+Decided with the user: years stay separate (Jan–Dec, never a running window
+across two years in a chart or table), but **averages don't restart**.
+
+- **Which year:** one picker in TopNav (session cookie, `lib/viewPeriod.ts`,
+  `lib/data/viewYear.ts`), followed by Overview, Categories, Trends, Forecast.
+  Don't use `now.getFullYear()` on those pages — in January it's an empty year.
+  A new year takes over once its January has data. A past year shows
+  as-of-31-December balances and no projections.
+- **Averages and projections:** the 12 months ending with the month shown,
+  divided by months with data (`rollingYear()` in `lib/activeMonths.ts`,
+  `rollingAverages()` in `lib/balance.ts`). For a finished year that equals its
+  calendar-year average. Savings rates are saved ÷ income over the period, not
+  the mean of monthly rates. `ytdAverages()` is for calendar-year totals.
+- **Year against year** (Overview, `lib/yearComparison.ts`): savings rate and
+  spending vs last year over the months both have data for, plus every year in
+  a table. The user considers same-month-last-year per category useless.
 
 ---
 

@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Field, Input, Select } from '@/components/ui';
 import { TripField } from './TripField';
+import { SplitEditor, isBlankPart, newPart, type PartDraft } from './SplitEditor';
+import { splitRemainder, type SplitPart } from '@/lib/transactions/splits';
 import { pickDefaultAccount } from '@/lib/accounts/defaultAccount';
 import { isTravelCategory } from '@/lib/transactions/constants';
 import type { Account, Category, Currency, TxType } from '@/lib/supabase/types';
@@ -18,6 +20,8 @@ export interface FormDefaults {
   subcategory?: string | null;
   trip?: string | null;
   comment?: string | null;
+  /** Existing parts when editing a split transaction; `amount` is then the whole. */
+  parts?: SplitPart[];
 }
 
 export function TransactionForm({
@@ -46,7 +50,8 @@ export function TransactionForm({
   existingTrips?: string[];
   defaults?: FormDefaults;
   submitLabel: string;
-  onSubmit: (input: TxInput) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** `parts` is empty for a transaction that isn't split. */
+  onSubmit: (input: TxInput, parts: SplitPart[]) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** When given, the Adjustment type gains a "To account" field and saves as a transfer (new transactions only). */
   onTransfer?: (input: TransferInput) => Promise<{ ok: true } | { ok: false; error: string }>;
   onCancel: () => void;
@@ -68,6 +73,19 @@ export function TransactionForm({
     (defaultIsRefund ? Math.abs(defaults?.amount ?? 0) : defaults?.amount)?.toString() ?? '',
   );
   const [comment, setComment] = useState<string>(defaults?.comment ?? '');
+  // null = not split.
+  const [parts, setParts] = useState<PartDraft[] | null>(
+    defaults?.parts
+      ? defaults.parts.map((p) =>
+          newPart({
+            category: p.category ?? '',
+            subcategory: p.subcategory ?? '',
+            trip: p.trip ?? '',
+            amount: Math.abs(p.amount).toString(),
+          }),
+        )
+      : null,
+  );
   const [toAccountId, setToAccountId] = useState('');
   const [rate, setRate] = useState('');
   const [fee, setFee] = useState('');
@@ -92,6 +110,20 @@ export function TransactionForm({
     setCategory('');
     setSubcategory('');
     setTrip('');
+    setParts(null);
+  }
+
+  function startSplit() {
+    setParts([newPart({ category, subcategory, trip }), newPart()]);
+  }
+
+  /** Back to one category: the first part's, so undoing a split loses nothing. */
+  function stopSplit() {
+    const first = parts?.find((p) => p.category);
+    setCategory(first?.category ?? '');
+    setSubcategory(first?.subcategory ?? '');
+    setTrip(first?.trip ?? '');
+    setParts(null);
   }
   const subcatOptions = subcategoriesByCategory[category] ?? [];
   const isTravel = isTravelCategory(category);
@@ -123,7 +155,23 @@ export function TransactionForm({
     // expense. Adjustments encode direction in the sign, so stay as typed.
     const parsedAmount =
       kind === 'adjustment' ? rawAmount : kind === 'refund' ? -Math.abs(rawAmount) : Math.abs(rawAmount);
-    if (kind === 'refund' && !category) {
+    const filled = parts?.filter((p) => !isBlankPart(p)) ?? [];
+    if (parts) {
+      if (filled.length === 0) {
+        setError('Fill in at least one part, or undo the split.');
+        return;
+      }
+      if (filled.some((p) => !p.category || !(Number(p.amount) >= 0.01))) {
+        setError('Each part needs a category and an amount.');
+        return;
+      }
+      const rest = splitRemainder(rawAmount, filled.map((p) => ({ amount: Number(p.amount) })));
+      if (rest < 0) {
+        setError('The parts add up to more than the total.');
+        return;
+      }
+    }
+    if (kind === 'refund' && !parts && !category) {
       setError('Pick the category this refund comes off.');
       return;
     }
@@ -156,11 +204,16 @@ export function TransactionForm({
       amount: parsedAmount,
       currency,
       account_id: accountId,
-      category: isAdjustment ? 'Adjustment' : category.trim() || null,
-      subcategory: isAdjustment ? null : subcategory.trim() || null,
-      trip: isTravel ? trip.trim() || null : null,
+      category: isAdjustment ? 'Adjustment' : parts ? null : category.trim() || null,
+      subcategory: isAdjustment || parts ? null : subcategory.trim() || null,
+      trip: isTravel && !parts ? trip.trim() || null : null,
       comment: comment.trim() || null,
-    });
+    }, filled.map((p) => ({
+      category: p.category,
+      subcategory: p.subcategory || null,
+      trip: isTravelCategory(p.category) ? p.trip.trim() || null : null,
+      amount: Number(p.amount),
+    })));
     setPending(false);
     if (!res.ok) setError(res.error);
   }
@@ -250,7 +303,7 @@ export function TransactionForm({
         </p>
       ) : null}
 
-      {isAdjustment ? null : (
+      {isAdjustment || parts ? null : (
       <div className="grid grid-cols-2 gap-4">
         <Field label="Category" className={subcatOptions.length > 0 ? undefined : 'col-span-2'}>
           {({ id }) => (
@@ -281,7 +334,7 @@ export function TransactionForm({
       </div>
       )}
 
-      {isTravel && !isAdjustment ? (
+      {isTravel && !isAdjustment && !parts ? (
         <Field label="Trip" hint="Pick a previous trip or type a new one.">
           {({ id }) => <TripField id={id} value={trip} onChange={setTrip} suggestions={existingTrips} />}
         </Field>
@@ -300,8 +353,30 @@ export function TransactionForm({
             />
           )}
         </Field>
-        <span className="pb-3 text-[12px] text-ink-mute">{currency}</span>
+        {isAdjustment ? (
+          <span className="pb-3 text-[12px] text-ink-mute">{currency}</span>
+        ) : (
+          <Button type="button" variant="secondary" onClick={parts ? stopSplit : startSplit}>
+            {parts ? 'Undo split' : 'Split'}
+          </Button>
+        )}
       </div>
+
+      {parts ? (
+        <SplitEditor
+          parts={parts}
+          onChange={(next) => {
+            setParts(next);
+            setError(null);
+          }}
+          total={Math.abs(Number(amount)) || 0}
+          currency={currency}
+          categories={cats}
+          subcategoriesByCategory={subcategoriesByCategory}
+          mostUsedSubcategory={mostUsedSubcategory}
+          existingTrips={existingTrips}
+        />
+      ) : null}
 
       <Field label="Note">
         {({ id }) => (

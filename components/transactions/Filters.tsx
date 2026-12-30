@@ -7,11 +7,12 @@ import { cn } from '@/lib/utils';
 import type { Account, Category, Subcategory, TxType } from '@/lib/supabase/types';
 
 export interface TxFilterValue {
-  /** 'refund' isn't a stored type: it's an expense with a negative amount. */
-  type: 'All' | TxType | 'refund';
+  /** Two aren't stored types: 'refund' is an expense with a negative amount, 'split' anything divided over categories. */
+  type: 'All' | TxType | 'refund' | 'split';
   account: string;
   category: string;
   subcategory: string;
+  /** 'YYYY-MM', a whole 'YYYY', or 'All'. */
   month: string;
   search: string;
 }
@@ -20,11 +21,12 @@ export function emptyTxFilters(): TxFilterValue {
   return { type: 'All', account: 'All', category: 'All', subcategory: 'All', month: 'All', search: '' };
 }
 
-const TYPE_PILLS: Array<{ value: TxType | 'refund'; label: string }> = [
+const TYPE_PILLS: Array<{ value: Exclude<TxFilterValue['type'], 'All'>; label: string }> = [
   { value: 'expense', label: 'Expenses' },
   { value: 'refund', label: 'Refunds' },
   { value: 'income', label: 'Income' },
   { value: 'adjustment', label: 'Adjustments' },
+  { value: 'split', label: 'Split' },
 ];
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -128,7 +130,11 @@ export function Filters({
       <CapsuleSelect
         value={value.month}
         onChange={(v) => patch({ month: v })}
-        options={[{ value: 'All', label: 'All months' }, ...months.map((m) => ({ value: m, label: monthLabel(m) }))]}
+        options={[
+          { value: 'All', label: 'All months' },
+          ...[...new Set(months.map((m) => m.slice(0, 4)))].map((y) => ({ value: y, label: `All of ${y}` })),
+          ...months.map((m) => ({ value: m, label: monthLabel(m) })),
+        ]}
       />
 
       {hasAnyFilter ? (

@@ -114,7 +114,7 @@ export function CategoryDetailModal({
             </div>
           </div>
           <div className="border-l border-white/60 pl-4">
-            <Mono size="xs">YTD avg / mo</Mono>
+            <Mono size="xs">12-mo avg</Mono>
             <div className="font-mono text-[14px] font-medium tabular-nums text-ink-soft">
               {fmtEUR(summary.avgMonthly, { decimals: 0 })}
             </div>
@@ -157,7 +157,7 @@ export function CategoryDetailModal({
                     {fmtEUR(s.thisMonth, { decimals: 0 })}
                   </span>
                   <span className="font-mono text-[11px] tabular-nums text-ink-mute">
-                    YTD {fmtEUR(s.ytd, { decimals: 0 })}
+                    year {fmtEUR(s.ytd, { decimals: 0 })}
                   </span>
                   {isTravel ? (
                     <button
@@ -258,7 +258,7 @@ export function CategoryDetailModal({
           onOpenChange={(o) => !o && setConfirmingDelete(false)}
           title={`Delete ${cat.name}?`}
           description={
-            summary.ytd > 0
+            summary.ytd > 0 || summary.avgMonthly > 0
               ? `Transactions labelled "${cat.name}" keep that text but no longer match an active category.`
               : 'No transactions reference this category.'
           }

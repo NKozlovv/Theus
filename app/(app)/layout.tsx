@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getAuthUser } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/env';
 import { getOrCreateUserBudget, listBudgets } from '@/lib/data/budgets';
+import { getNavViewPeriod } from '@/lib/data/viewYear';
 import { TopNav } from '@/components/nav/TopNav';
 import { ScreenTransition } from '@/components/nav/ScreenTransition';
 import { GlobalAddTransactionModal } from '@/components/transactions/GlobalAddTransactionModal';
@@ -30,6 +31,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // getUser()+listBudgets() round trip per navigation for an answer
   // already sitting right here.
   const [budget, budgets] = await Promise.all([getOrCreateUserBudget(), listBudgets()]);
+  // For the year picker, which lives in the nav: two indexed one-row lookups.
+  const view = await getNavViewPeriod(budget.id, new Date());
 
   return (
     <div className="ambient-ground">
@@ -39,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="ambient-blob ambient-blob-teal" />
       </div>
       <div className="relative z-[1] mx-auto max-w-[1520px] px-[26px] pb-12 pt-5">
-        <TopNav email={user.email ?? '—'} budgets={budgets} activeBudgetId={budget.id} />
+        <TopNav email={user.email ?? '—'} budgets={budgets} activeBudgetId={budget.id} years={view.years} year={view.year} />
         <ScreenTransition>{children}</ScreenTransition>
       </div>
       <GlobalAddTransactionModal />

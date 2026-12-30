@@ -15,10 +15,14 @@ import type { CategorySummary } from '@/lib/categories/summary';
  */
 export function IncomeRecap({
   summaries,
+  monthLabel,
+  year,
   onEdit,
   onAdd,
 }: {
   summaries: CategorySummary[];
+  monthLabel: string;
+  year: number;
   onEdit: (categoryId: string) => void;
   onAdd: () => void;
 }) {
@@ -33,7 +37,7 @@ export function IncomeRecap({
           {summaries.length > 0 ? (
             <span className="text-[12.5px] font-semibold text-ink-mute">
               {fmtEUR(total, { decimals: 0 })}
-              {totalAvg > 0 ? ` · YTD avg ${fmtEUR(totalAvg, { decimals: 0 })}` : ''}
+              {totalAvg > 0 ? ` · 12-month avg ${fmtEUR(totalAvg, { decimals: 0 })}` : ''}
             </span>
           ) : null}
         </div>
@@ -48,18 +52,19 @@ export function IncomeRecap({
           <div className="px-5 py-12 text-center text-[13px] text-ink-mute">No income categories yet.</div>
         ) : (
           <>
-            <div className="grid grid-cols-[34px_minmax(0,1.6fr)_110px_100px] gap-4 px-[18px] pb-1.5 pt-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-mute">
+            <div className="grid grid-cols-[34px_minmax(0,1.6fr)_100px_100px_100px] gap-4 px-[18px] pb-1.5 pt-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-mute">
               <span />
               <span>Category</span>
-              <span>This month</span>
-              <span>YTD avg / mo</span>
+              <span>{monthLabel}</span>
+              <span>12-mo avg</span>
+              <span>{year} total</span>
             </div>
             {summaries.map((s) => {
               const color = categoryColor(s.category.name);
               return (
                 <div
                   key={s.category.id}
-                  className="grid grid-cols-[34px_minmax(0,1.6fr)_110px_100px] items-center gap-4 rounded-[18px] px-[18px] py-[14px]"
+                  className="grid grid-cols-[34px_minmax(0,1.6fr)_100px_100px_100px] items-center gap-4 rounded-[18px] px-[18px] py-[14px]"
                 >
                   <button
                     type="button"
@@ -80,6 +85,9 @@ export function IncomeRecap({
                   </span>
                   <span className="text-[13.5px] font-semibold text-ink-mute">
                     {fmtEUR(s.avgMonthly, { decimals: 0 })}
+                  </span>
+                  <span className="text-[13.5px] font-semibold tabular-nums text-ink-soft">
+                    {fmtEUR(s.ytd, { decimals: 0 })}
                   </span>
                 </div>
               );

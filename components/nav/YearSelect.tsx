@@ -1,29 +1,41 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import { useState, useTransition } from 'react';
+import { setViewYearAction } from '@/app/actions/viewYear';
 import { Icon } from '@/components/ui';
 import { useDismissable } from '@/components/ui/useDismissable';
 import { cn } from '@/lib/utils';
 
-/** "{year} ▾" glass button — design_handoff_theus_rehaul README "Trends" header. */
+/**
+ * "{year} ▾" in the top bar. One choice shared by every page that shows a
+ * year (Overview, Categories, Trends, Forecast) — see lib/viewPeriod.ts. A
+ * past year is tinted, so it's obvious you're not looking at current numbers.
+ */
 export function YearSelect({ years, selected }: { years: number[]; selected: number }) {
-  const router = useRouter();
-  const pathname = usePathname();
+  const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const ref = useDismissable<HTMLDivElement>(open, () => setOpen(false));
 
   function select(y: number) {
     setOpen(false);
-    router.push(`${pathname}?year=${y}`);
+    startTransition(() => setViewYearAction(y === years[0] ? null : y));
   }
+  const isPast = selected !== years[0];
 
   return (
     <div ref={ref} className="relative">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 rounded-full border border-white/90 px-[17px] py-[9px] text-[13.5px] font-semibold text-ink [background:var(--glass-sheen-tile)] transition-[transform,background] duration-200 ease-theus hover:-translate-y-0.5 hover:bg-white"
+        aria-label={`Year shown: ${selected}`}
+        aria-expanded={open}
+        disabled={pending}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full border px-[14px] py-[9px] text-[13.5px] font-semibold tabular-nums transition-colors duration-200 disabled:opacity-60',
+          isPast
+            ? 'border-indigo bg-[rgba(74,92,224,.12)] text-indigo-dark'
+            : 'border-white/90 bg-white/70 text-ink hover:bg-white',
+        )}
       >
         {selected}
         <Icon name="chevron-down" size={13} className={cn('transition-transform duration-200 ease-theus', open && 'rotate-180')} />

@@ -1,5 +1,6 @@
 'use client';
 
+import { rollingAverage } from '@/lib/categories/monthlyTrend';
 import type { CategoryTrendRow, TrendMonth } from '@/lib/categories/monthlyTrend';
 
 /**
@@ -31,7 +32,7 @@ export function ExportButton({
   rows: CategoryTrendRow[];
   months: TrendMonth[];
   visibleCount: number;
-  /** Visible months that have any data — the Avg divisor (lib/activeMonths.ts). */
+  /** Of the last 12 months, how many have any data — the Avg divisor. */
   avgMonths: number;
   year: number;
 }) {
@@ -39,15 +40,14 @@ export function ExportButton({
   const visibleMonths = months.slice(offset);
 
   function download() {
-    const header = ['Category', ...visibleMonths.map((m) => m.label), 'Avg', 'Year'];
+    const header = ['Category', ...visibleMonths.map((m) => m.label), '12-month avg', 'Year'];
     const lines = [header];
     for (const row of rows) {
       const values = Array.from({ length: visibleCount }, (_, j) => (row.values[offset + j] ?? 0).toFixed(2));
-      // row.total spans the full `months` array, which includes one
-      // leading baseline month used only for the first column's delta —
-      // sum just the visible months instead so this matches what's shown.
+      // row.total spans the full `months` array, which includes earlier
+      // months that aren't shown — sum just the visible months instead so this matches what's shown.
       const visibleTotal = values.reduce((s, v) => s + Number(v), 0);
-      const avg = avgMonths > 0 ? visibleTotal / avgMonths : 0;
+      const avg = rollingAverage(row.values, avgMonths);
       lines.push([safeText(row.category.name), ...values, avg.toFixed(2), visibleTotal.toFixed(2)]);
     }
     const csv = lines.map((line) => line.map(csvCell).join(',')).join('\n');

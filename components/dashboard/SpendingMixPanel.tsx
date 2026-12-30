@@ -58,7 +58,7 @@ export function SpendingMixPanel({ slices, total }: { slices: SpendingMixSlice[]
         <div>
           <div className="text-[19px] font-bold -tracking-[0.02em] text-ink">Spending mix</div>
           <div className="mt-1 text-[12.5px] font-medium text-ink-mute">
-            YTD average · {sorted.length} categor{sorted.length === 1 ? 'y' : 'ies'}
+            12-month average · {sorted.length} categor{sorted.length === 1 ? 'y' : 'ies'}
           </div>
         </div>
         <Icon name="arrow-right" size={15} strokeWidth={2} className="mt-1 shrink-0 text-ink-mute" />

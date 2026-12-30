@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Modal, Mono } from '@/components/ui';
 import { TransactionForm } from './TransactionForm';
 import type { TxType } from '@/lib/supabase/types';
-import { createTransactionAction, createTransferAction } from '@/app/actions/transactions';
+import { createTransactionAction, createTransferAction, saveSplitTransactionAction } from '@/app/actions/transactions';
 import { getTransactionFormDataAction, type TransactionFormData } from '@/app/actions/transactionFormData';
 
 /**
@@ -97,8 +97,11 @@ export function GlobalAddTransactionModal() {
             }
             return res;
           }}
-          onSubmit={async (input) => {
-            const res = await createTransactionAction(input);
+          onSubmit={async (input, parts) => {
+            const res =
+              parts.length > 0
+                ? await saveSplitTransactionAction(null, { ...input, parts })
+                : await createTransactionAction(input);
             if (res.ok) {
               setOpen(false);
               router.refresh();

@@ -8,6 +8,7 @@ import { accountBalanceNativeAt } from '@/lib/balance';
 import { signedAmount } from '@/lib/money';
 import { dateToISO } from '@/lib/date';
 import { merchantKey } from '@/lib/csv/sparkasse';
+import { mergeSplits } from '@/lib/transactions/splits';
 import { mostUsedSubcategoryByCategory } from '@/lib/categories/formOptions';
 
 export const metadata = { title: 'Import · Theus' };
@@ -38,9 +39,12 @@ export default async function ImportPage() {
   const existingByAccount: ImportContext['existingByAccount'] = {};
   for (const t of transactions) {
     const key = merchantKey(t.comment);
-    if (key && !suggestions[key] && t.type !== 'adjustment' && t.category) {
+    if (key && !suggestions[key] && !t.split_id && t.type !== 'adjustment' && t.category) {
       suggestions[key] = { type: t.type, category: t.category, subcategory: t.subcategory ?? '' };
     }
+  }
+  // A split order is one line on the statement, so match on its full amount.
+  for (const t of mergeSplits(transactions)) {
     if (t.account_id) {
       (existingByAccount[t.account_id] ??= []).push({ date: t.date, amount: signedAmount(t) });
     }

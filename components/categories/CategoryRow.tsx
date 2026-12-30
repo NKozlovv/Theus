@@ -25,12 +25,16 @@ function paceColor(pctOfAvg: number): string {
  */
 export function CategoryRow({
   summary,
+  monthLabel,
+  year,
   open,
   onToggle,
   onEdit,
   subcategories,
 }: {
   summary: CategorySummary;
+  monthLabel: string;
+  year: number;
   open: boolean;
   onToggle: () => void;
   onEdit: () => void;
@@ -51,7 +55,7 @@ export function CategoryRow({
         onKeyDown={(e) => {
           if (e.key === 'Enter') onToggle();
         }}
-        className="grid cursor-pointer grid-cols-[minmax(150px,1.1fr)_minmax(0,1.6fr)_110px_100px_34px] items-center gap-4 rounded-[18px] px-[18px] py-[14px] transition-colors duration-[160ms] hover:bg-white/[0.85]"
+        className="grid cursor-pointer grid-cols-[minmax(150px,1.1fr)_minmax(0,1.5fr)_100px_100px_100px_34px] items-center gap-4 rounded-[18px] px-[18px] py-[14px] transition-colors duration-[160ms] hover:bg-white/[0.85]"
       >
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -95,6 +99,7 @@ export function CategoryRow({
         </div>
 
         <div className="text-[13.5px] font-semibold text-ink-mute">{fmtEUR(avgMonthly, { decimals: 0 })}</div>
+        <div className="text-[13.5px] font-semibold tabular-nums text-ink-soft">{fmtEUR(summary.ytd, { decimals: 0 })}</div>
 
         <button
           type="button"
@@ -121,11 +126,12 @@ export function CategoryRow({
             <div className="py-2 text-[12.5px] text-ink-mute">No subcategories yet.</div>
           ) : (
             <>
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_90px_90px] gap-4 pb-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-mute">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_90px_90px_90px] gap-4 pb-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-mute">
                 <span />
                 <span>Pace vs avg</span>
-                <span>This month</span>
-                <span>YTD avg / mo</span>
+                <span>{monthLabel}</span>
+                <span>12-mo avg</span>
+                <span>{year} total</span>
               </div>
               {subcategories.map((s) => {
                 const subPctOfAvg = s.avgMonthly > 0 ? (s.thisMonth / s.avgMonthly) * 100 : 0;
@@ -134,7 +140,7 @@ export function CategoryRow({
                 return (
                   <div
                     key={s.subcategory.id}
-                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_90px_90px] items-center gap-4 py-[7px] text-[13.5px]"
+                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_90px_90px_90px] items-center gap-4 py-[7px] text-[13.5px]"
                   >
                     <span className="truncate font-semibold text-ink-soft">{s.subcategory.name}</span>
                     <div className="flex items-center gap-2">
@@ -150,6 +156,7 @@ export function CategoryRow({
                     </div>
                     <span className="font-bold tabular-nums text-ink">{fmtEUR(s.thisMonth, { decimals: 0 })}</span>
                     <span className="font-semibold text-ink-mute">{fmtEUR(s.avgMonthly, { decimals: 0 })}</span>
+                    <span className="font-semibold tabular-nums text-ink-soft">{fmtEUR(s.ytd, { decimals: 0 })}</span>
                   </div>
                 );
               })}

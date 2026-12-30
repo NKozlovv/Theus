@@ -3,32 +3,23 @@ import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listCategories, listSubcategoriesForBudget } from '@/lib/data/categories';
 import { listTransactions } from '@/lib/data/transactions';
 import { buildTrendMonths, categoryMonthlyTrend } from '@/lib/categories/monthlyTrend';
-import { activeMonthCount, activeWorkingMonth, monthsWithActivity } from '@/lib/activeMonths';
-import { yearOfDate } from '@/lib/date';
+import { monthsWithActivity, rollingYear } from '@/lib/activeMonths';
+import { getViewPeriod } from '@/lib/data/viewYear';
 import { TrendTable } from '@/components/trends/TrendTable';
-import { YearSelect } from '@/components/trends/YearSelect';
 import { ExportButton } from '@/components/trends/ExportButton';
 import type { Subcategory } from '@/lib/supabase/types';
 
 export const metadata = { title: 'Trends · Theus' };
-
-interface SearchParams {
-  year?: string;
-}
 
 /**
  * A single calendar year's elapsed months — design_handoff_theus_rehaul
  * README "4. Trends": "eleven columns do not fit a ~860px pane, so the
  * table carries exactly what it needs: category, the elapsed months, and
  * the year total." Past years show all 12 months; the current year shows
- * Jan through the last completed month (workingMonth).
+ * Jan through the last completed month (workingMonth). The year comes from
+ * the picker in the top bar.
  */
-export default async function TrendsPage({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
-  const sp = await searchParams;
+export default async function TrendsPage() {
   const budget = await getOrCreateUserBudget();
   const [expenseCats, allSubs, transactions] = await Promise.all([
     listCategories(budget.id, 'expense'),
@@ -36,25 +27,15 @@ export default async function TrendsPage({
     listTransactions({ budgetId: budget.id }),
   ]);
 
-  const active = monthsWithActivity(transactions);
-  const { year: workingYear, month: workingMonthIdx } = activeWorkingMonth(new Date(), active);
-
-  const expenseDates = transactions.filter((t) => t.type === 'expense').map((t) => t.date);
-  const years = new Set<number>([workingYear]);
-  for (const d of expenseDates) years.add(yearOfDate(d));
-  const availableYears = [...years].sort((a, b) => b - a);
-
-  const requestedYear = Number(sp.year);
-  const year = availableYears.includes(requestedYear) ? requestedYear : workingYear;
-  const endMonth = year === workingYear ? workingMonthIdx : 11;
+  const { year, month: endMonth } = await getViewPeriod(new Date(), transactions);
   const visibleCount = endMonth + 1;
-  // Avg column divides by months that have data, not every visible column.
-  const avgMonths = activeMonthCount(active, year, endMonth);
+  // The average divides by months that have data, not by a flat 12.
+  const avgMonths = rollingYear(monthsWithActivity(transactions), year, endMonth).months;
 
-  // One extra leading month, purely as the first visible column's MoM
-  // delta baseline.
-  const months = buildTrendMonths(year, endMonth, visibleCount + 1);
-  const visibleMonths = months.slice(1);
+  // Earlier months are fetched but not shown: one as the first visible
+  // column's MoM baseline, and as many as the 12-month average needs.
+  const months = buildTrendMonths(year, endMonth, Math.max(visibleCount + 1, 12));
+  const visibleMonths = months.slice(-visibleCount);
 
   const subcategoriesById: Record<string, Subcategory[]> = {};
   for (const s of allSubs) {
@@ -70,11 +51,10 @@ export default async function TrendsPage({
     months,
     kind: 'expense',
   });
-  // Categories with zero activity across the *visible* year just add
+  // Categories with nothing in the 12 months behind the average just add
   // noise — hide them rather than rendering a row of nothing but dashes.
-  // (values[0] is the leading baseline month, not shown — skip it here so
-  // a category active only in December of the prior year doesn't sneak in.)
-  const rows = allRows.filter((r) => r.values.slice(1).some((v) => Math.abs(v) > 0.005));
+  // (The last 12 only: a 13th leading month is just the MoM baseline.)
+  const rows = allRows.filter((r) => r.values.slice(-12).some((v) => Math.abs(v) > 0.005));
 
   const first = visibleMonths[0];
   const last = visibleMonths[visibleMonths.length - 1];
@@ -85,14 +65,11 @@ export default async function TrendsPage({
         title="Trends"
         meta={
           first && last
-            ? `${first.label} – ${last.label} · which expense categories are running above or below their own average this year`
+            ? `${first.label} – ${last.label} · which expense categories are running above or below their own 12-month average`
             : undefined
         }
         actions={
-          <>
-            <YearSelect years={availableYears} selected={year} />
-            <ExportButton rows={rows} months={months} visibleCount={visibleCount} avgMonths={avgMonths} year={year} />
-          </>
+          <ExportButton rows={rows} months={months} visibleCount={visibleCount} avgMonths={avgMonths} year={year} />
         }
       />
 

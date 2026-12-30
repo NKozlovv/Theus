@@ -22,14 +22,16 @@ function splitFigure(n: number): { sign: string; whole: string; cents: string } 
 export function BalancePanel({
   accountCount,
   totalBalance,
-  monthDelta,
-  monthPct,
-  vsMonthLabel,
-  spentThisMonth,
-  incomeThisMonth,
-  monthLabelUpper,
+  year,
+  isPast,
+  delta,
+  deltaPct,
+  vsLabel,
+  ringSpent,
+  ringIncome,
+  ringLabel,
   avgSavingsRate,
-  projectedEOY,
+  outlook,
   avgNet,
   savingsThisYear,
   savingsIncome,
@@ -37,21 +39,26 @@ export function BalancePanel({
 }: {
   accountCount: number;
   totalBalance: number;
-  monthDelta: number;
-  monthPct: number;
-  vsMonthLabel: string;
-  spentThisMonth: number;
-  incomeThisMonth: number;
-  monthLabelUpper: string;
+  year: number;
+  /** A finished year picked in the top bar: the balance is as of its 31 December. */
+  isPast: boolean;
+  delta: number;
+  deltaPct: number;
+  vsLabel: string;
+  ringSpent: number;
+  ringIncome: number;
+  ringLabel: string;
+  /** Over the last 12 months, 0–1. */
   avgSavingsRate: number;
-  projectedEOY: number;
+  /** Where the balance is heading, or where a past year started. */
+  outlook: { label: string; balance: number };
   avgNet: number;
   savingsThisYear: number;
   savingsIncome: number;
   savingsExpense: number;
 }) {
   const figure = splitFigure(totalBalance);
-  const down = monthDelta < 0;
+  const down = delta < 0;
   const avgRatePct = Math.round(avgSavingsRate * 100);
 
   return (
@@ -61,7 +68,7 @@ export function BalancePanel({
         <div className="min-w-[240px] flex-1">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink-mute">
-              Total balance · {accountCount} account{accountCount === 1 ? '' : 's'}
+              {isPast ? `Balance 31 Dec ${year}` : 'Total balance'} · {accountCount} account{accountCount === 1 ? '' : 's'}
             </span>
             <span
               className={
@@ -69,8 +76,8 @@ export function BalancePanel({
                 (down ? 'bg-coral/[0.16] text-out' : 'bg-teal/[0.16] text-in')
               }
             >
-              {down ? '↓' : '↑'} {Math.abs(monthPct).toFixed(1)}% · {fmtEUR(monthDelta, { decimals: 0 })} vs{' '}
-              {vsMonthLabel}
+              {down ? '↓' : '↑'} {Math.abs(deltaPct).toFixed(1)}% · {fmtEUR(delta, { decimals: 0 })} vs{' '}
+              {vsLabel}
             </span>
           </div>
           <div className="mt-2 flex flex-nowrap items-baseline gap-1 whitespace-nowrap">
@@ -103,32 +110,36 @@ export function BalancePanel({
       {/* Row 2 — ring + figures */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(180px,0.95fr)_minmax(0,1.35fr)] items-stretch gap-4">
         <BudgetRing
-          spent={spentThisMonth}
-          income={incomeThisMonth}
+          spent={ringSpent}
+          income={ringIncome}
           avgSavingsRate={avgSavingsRate}
-          monthLabel={monthLabelUpper}
+          monthLabel={ringLabel}
+          wholeYear={isPast}
         />
 
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] items-stretch gap-3">
           <div className="glass-tile flex min-h-[80px] flex-col justify-between gap-2 !rounded-[20px] p-4 px-[18px] transition-colors duration-[160ms] hover:!bg-white/[0.85]">
             <div className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute">
-              Projected 31 Dec
+              {outlook.label}
             </div>
             <div className="text-[clamp(23px,2.2vw,30px)] font-extrabold -tracking-[0.035em] tabular-nums text-in">
-              {fmtEUR(projectedEOY, { decimals: 0 })}
+              {fmtEUR(outlook.balance, { decimals: 0 })}
             </div>
             <div className="text-[12px] font-semibold text-ink-mute">
-              <span className="whitespace-nowrap">at {avgRatePct}% rate</span>{' '}
-              ·{' '}
+              {isPast ? null : (
+                <>
+                  <span className="whitespace-nowrap">at {avgRatePct}% rate</span> ·{' '}
+                </>
+              )}
               <span className="whitespace-nowrap">
                 {avgNet >= 0 ? '+' : '−'}
-                {fmtEUR(Math.abs(avgNet), { decimals: 0 })}/mo
+                {fmtEUR(Math.abs(avgNet), { decimals: 0 })}/mo{isPast ? ' over the year' : ''}
               </span>
             </div>
           </div>
           <div className="glass-tile flex min-h-[80px] flex-col justify-between gap-2 !rounded-[20px] p-4 px-[18px] transition-colors duration-[160ms] hover:!bg-white/[0.85]">
             <div className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute">
-              Net this year
+              Net in {year}
             </div>
             <div
               className={

@@ -1,7 +1,7 @@
 import type { Account, Transaction } from '@/lib/supabase/types';
 import { txToEUR, signedAmount } from '@/lib/money';
 import { categoryDisplayName } from '@/lib/transactions/constants';
-import { activeMonthCount, monthsWithActivity } from '@/lib/activeMonths';
+import { activeMonthCount, inRollingYear, monthsWithActivity, rollingYear } from '@/lib/activeMonths';
 
 /**
  * Total EUR balance across all accounts for a budget.
@@ -103,15 +103,12 @@ export interface YtdAverages {
   totalIncome: number;
   totalExpense: number;
   totalNet: number;
-  projectedIncome: number;
-  projectedExpense: number;
-  projectedNet: number;
-  savingsRate: number; // 0..1
 }
 
 /**
- * Year-to-date averages and end-of-year projection.
- * Remaining months are projected at the YTD average pace.
+ * Totals and averages of one calendar year through `endMonth`. For "what's
+ * typical" and projections use rollingAverages(), which doesn't restart in
+ * January.
  */
 export function ytdAverages(args: {
   transactions: Transaction[];
@@ -142,10 +139,6 @@ export function ytdAverages(args: {
   const avgIncome = monthsElapsed > 0 ? totalIncome / monthsElapsed : 0;
   const avgExpense = monthsElapsed > 0 ? totalExpense / monthsElapsed : 0;
   const avgNet = avgIncome - avgExpense;
-  const projectedIncome = totalIncome + avgIncome * monthsRemaining;
-  const projectedExpense = totalExpense + avgExpense * monthsRemaining;
-  const projectedNet = projectedIncome - projectedExpense;
-  const savingsRate = projectedIncome > 0 ? projectedNet / projectedIncome : 0;
   return {
     monthsElapsed,
     monthsRemaining,
@@ -155,10 +148,42 @@ export function ytdAverages(args: {
     totalIncome,
     totalExpense,
     totalNet: totalIncome - totalExpense,
-    projectedIncome,
-    projectedExpense,
-    projectedNet,
-    savingsRate,
+  };
+}
+
+export interface RollingAverages {
+  /** Months with data behind the averages, at most 12. */
+  months: number;
+  avgIncome: number;
+  avgExpense: number;
+  avgNet: number;
+  /** Share of income kept, 0..1. */
+  savingsRate: number;
+}
+
+/** Monthly averages over the 12 months ending with (year, endMonth). */
+export function rollingAverages(args: {
+  transactions: Transaction[];
+  year: number;
+  endMonth: number;
+  fxRate: number;
+}): RollingAverages {
+  const { transactions, year, endMonth, fxRate } = args;
+  const window = rollingYear(monthsWithActivity(transactions), year, endMonth);
+  let income = 0;
+  let expense = 0;
+  for (const t of transactions) {
+    if (t.type === 'adjustment' || !inRollingYear(window, t.date)) continue;
+    if (t.type === 'income') income += txToEUR(t, fxRate);
+    else expense += txToEUR(t, fxRate);
+  }
+  const per = (n: number) => (window.months > 0 ? n / window.months : 0);
+  return {
+    months: window.months,
+    avgIncome: per(income),
+    avgExpense: per(expense),
+    avgNet: per(income - expense),
+    savingsRate: income > 0 ? (income - expense) / income : 0,
   };
 }
 
@@ -168,8 +193,8 @@ export interface ForecastBucket extends MonthBucket {
 
 /**
  * 12 months of {income, expense, net} for the year. Past months use real
- * data; future months get the YTD-average filled in for both income and
- * expense.
+ * data; future months get the 12-month average filled in for both income
+ * and expense.
  */
 export function forecastYear(args: {
   transactions: Transaction[];
@@ -178,7 +203,7 @@ export function forecastYear(args: {
   fxRate: number;
 }): ForecastBucket[] {
   const { transactions, year, endMonth, fxRate } = args;
-  const ytd = ytdAverages({ transactions, year, endMonth, fxRate });
+  const avg = rollingAverages({ transactions, year, endMonth, fxRate });
   const buckets: ForecastBucket[] = [];
   for (let m = 0; m < 12; m++) {
     if (m <= endMonth) {
@@ -197,9 +222,9 @@ export function forecastYear(args: {
         year,
         month: m,
         label: MONTH_SHORT[m] ?? '',
-        income: ytd.avgIncome,
-        expense: ytd.avgExpense,
-        net: ytd.avgNet,
+        income: avg.avgIncome,
+        expense: avg.avgExpense,
+        net: avg.avgNet,
         projected: true,
       });
     }
@@ -216,7 +241,7 @@ export interface BurnRateRow {
 }
 
 /**
- * Per-category burn rate (avg per month) + EOY projection,
+ * Per-category burn rate over the 12 months ending with (year, endMonth),
  * for a given `kind` (expense or income).
  */
 export function burnRatesEUR(args: {
@@ -228,33 +253,29 @@ export function burnRatesEUR(args: {
 }): BurnRateRow[] {
   const { transactions, year, endMonth, fxRate, kind } = args;
   // Budget-wide months with data (not this category's) — see ytdAverages.
-  const monthsElapsed = activeMonthCount(monthsWithActivity(transactions), year, endMonth);
+  const window = rollingYear(monthsWithActivity(transactions), year, endMonth);
 
   const totalsByCat = new Map<string, number>();
-  const monthlyByCat = new Map<string, Set<number>>();
+  const monthlyByCat = new Map<string, Set<string>>();
   const thisMonthByCat = new Map<string, number>();
 
   for (const t of transactions) {
     if (t.type !== kind) continue;
-    const m = /^(\d{4})-(\d{2})-/.exec(t.date);
-    if (!m) continue;
-    const y = Number(m[1]);
-    const mo = Number(m[2]) - 1;
-    if (y !== year) continue;
-    if (mo > endMonth) continue;
+    if (!inRollingYear(window, t.date)) continue;
+    const key = t.date.slice(0, 7);
     const cat = categoryDisplayName(t.category);
     const eur = txToEUR(t, fxRate);
     totalsByCat.set(cat, (totalsByCat.get(cat) ?? 0) + eur);
     if (!monthlyByCat.has(cat)) monthlyByCat.set(cat, new Set());
-    monthlyByCat.get(cat)!.add(mo);
-    if (mo === endMonth) {
+    monthlyByCat.get(cat)!.add(key);
+    if (key === window.to) {
       thisMonthByCat.set(cat, (thisMonthByCat.get(cat) ?? 0) + eur);
     }
   }
 
   const rows: BurnRateRow[] = [];
   for (const [name, total] of totalsByCat) {
-    const avgMonthly = monthsElapsed > 0 ? total / monthsElapsed : 0;
+    const avgMonthly = window.months > 0 ? total / window.months : 0;
     rows.push({
       name,
       thisMonth: thisMonthByCat.get(name) ?? 0,

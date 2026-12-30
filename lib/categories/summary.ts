@@ -1,14 +1,14 @@
 import { txToEUR } from '@/lib/money';
-import { activeMonthCount, monthsWithActivity } from '@/lib/activeMonths';
+import { inRollingYear, monthKey, monthsWithActivity, rollingYear } from '@/lib/activeMonths';
 import type { Category, Subcategory, Transaction } from '@/lib/supabase/types';
 
 export interface CategorySummary {
   category: Category;
   /** Spend (or income) in the current month, EUR. */
   thisMonth: number;
-  /** YTD monthly average — proxy for "budget" since we don't store one. */
+  /** Monthly average over the last 12 months — proxy for "budget" since we don't store one. */
   avgMonthly: number;
-  /** YTD total. */
+  /** Total of the calendar year so far. */
   ytd: number;
   /** Transactions counted in the current month. */
   txCountThisMonth: number;
@@ -24,7 +24,7 @@ export interface SubcategorySummary {
   subcategory: Subcategory;
   thisMonth: number;
   ytd: number;
-  /** YTD monthly average — same "budget" proxy as CategorySummary.avgMonthly. */
+  /** 12-month average — same "budget" proxy as CategorySummary.avgMonthly. */
   avgMonthly: number;
   txCountThisMonth: number;
 }
@@ -32,10 +32,9 @@ export interface SubcategorySummary {
 /**
  * Per-category summary for the Categories page.
  *
- * "Budget" is unavailable in the schema; we use YTD monthly average as a
- * proxy ("This month is N% above your YTD average"). monthsElapsed counts
- * only months (through `month`) that have any income/expense data, and
- * the current month inclusively.
+ * "Budget" is unavailable in the schema; we use the average of the 12 months
+ * ending with this one as a proxy, over months that have any income/expense
+ * data. `ytd` is separate: this calendar year only.
  */
 export function categoriesSummary(args: {
   categories: Category[];
@@ -48,26 +47,23 @@ export function categoriesSummary(args: {
 }): CategorySummary[] {
   const { categories, subcategoriesById, transactions, fxRate, kind, year, month } = args;
   // Months with data only — an empty month isn't a month of zero spend.
-  const monthsElapsed = activeMonthCount(monthsWithActivity(transactions), year, month);
+  const window = rollingYear(monthsWithActivity(transactions), year, month);
 
   // Per-category counters.
+  const rollingByName = new Map<string, number>();
   const ytdByName = new Map<string, number>();
   const monthByName = new Map<string, number>();
   const txCountByName = new Map<string, number>();
 
   for (const t of transactions) {
     if (t.type !== kind) continue;
-    const m = /^(\d{4})-(\d{2})-/.exec(t.date);
-    if (!m) continue;
-    const y = Number(m[1]);
-    const mo = Number(m[2]) - 1;
-    if (y !== year) continue;
-    if (mo > month) continue;
+    if (!inRollingYear(window, t.date)) continue;
     const key = (t.category ?? '').trim();
     if (!key) continue;
     const eur = txToEUR(t, fxRate);
-    ytdByName.set(key, (ytdByName.get(key) ?? 0) + eur);
-    if (mo === month) {
+    rollingByName.set(key, (rollingByName.get(key) ?? 0) + eur);
+    if (t.date >= monthKey(year, 0)) ytdByName.set(key, (ytdByName.get(key) ?? 0) + eur);
+    if (t.date.startsWith(window.to)) {
       monthByName.set(key, (monthByName.get(key) ?? 0) + eur);
       txCountByName.set(key, (txCountByName.get(key) ?? 0) + 1);
     }
@@ -76,7 +72,7 @@ export function categoriesSummary(args: {
   return categories.map((c) => {
     const ytd = ytdByName.get(c.name) ?? 0;
     const thisMonth = monthByName.get(c.name) ?? 0;
-    const avgMonthly = monthsElapsed > 0 ? ytd / monthsElapsed : 0;
+    const avgMonthly = window.months > 0 ? (rollingByName.get(c.name) ?? 0) / window.months : 0;
     const pctVsAvg = avgMonthly > 0 ? (thisMonth / avgMonthly - 1) * 100 : 0;
     return {
       category: c,
@@ -103,7 +99,8 @@ export function subcategoriesSummary(args: {
 }): SubcategorySummary[] {
   const { category, subcategories, transactions, fxRate, kind, year, month } = args;
   // Months with data only — an empty month isn't a month of zero spend.
-  const monthsElapsed = activeMonthCount(monthsWithActivity(transactions), year, month);
+  const window = rollingYear(monthsWithActivity(transactions), year, month);
+  const rollingBySub = new Map<string, number>();
   const ytdBySub = new Map<string, number>();
   const monthBySub = new Map<string, number>();
   const txCountBySub = new Map<string, number>();
@@ -113,15 +110,11 @@ export function subcategoriesSummary(args: {
     if ((t.category ?? '').trim() !== category.name) continue;
     const sub = (t.subcategory ?? '').trim();
     if (!sub) continue;
-    const m = /^(\d{4})-(\d{2})-/.exec(t.date);
-    if (!m) continue;
-    const y = Number(m[1]);
-    const mo = Number(m[2]) - 1;
-    if (y !== year) continue;
-    if (mo > month) continue;
+    if (!inRollingYear(window, t.date)) continue;
     const eur = txToEUR(t, fxRate);
-    ytdBySub.set(sub, (ytdBySub.get(sub) ?? 0) + eur);
-    if (mo === month) {
+    rollingBySub.set(sub, (rollingBySub.get(sub) ?? 0) + eur);
+    if (t.date >= monthKey(year, 0)) ytdBySub.set(sub, (ytdBySub.get(sub) ?? 0) + eur);
+    if (t.date.startsWith(window.to)) {
       monthBySub.set(sub, (monthBySub.get(sub) ?? 0) + eur);
       txCountBySub.set(sub, (txCountBySub.get(sub) ?? 0) + 1);
     }
@@ -133,7 +126,7 @@ export function subcategoriesSummary(args: {
       subcategory: s,
       thisMonth: monthBySub.get(s.name) ?? 0,
       ytd,
-      avgMonthly: monthsElapsed > 0 ? ytd / monthsElapsed : 0,
+      avgMonthly: window.months > 0 ? (rollingBySub.get(s.name) ?? 0) / window.months : 0,
       txCountThisMonth: txCountBySub.get(s.name) ?? 0,
     };
   });

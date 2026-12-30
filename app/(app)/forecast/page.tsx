@@ -1,10 +1,11 @@
 import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
-import { accountBalanceEURAt, burnRatesEUR, totalBalanceEUR, ytdAverages } from '@/lib/balance';
+import { accountBalanceEURAt, burnRatesEUR, rollingAverages, totalBalanceEUR } from '@/lib/balance';
 import { projectionSeries } from '@/lib/forecast/projection';
-import { activeWorkingMonth, monthsWithActivity } from '@/lib/activeMonths';
-import { dateToISO } from '@/lib/date';
+import { getViewPeriod } from '@/lib/data/viewYear';
+import { projectionTarget } from '@/lib/viewPeriod';
+import { dateToISO, monthName } from '@/lib/date';
 import { ForecastHero } from '@/components/forecast/ForecastHero';
 import { PerCategoryOutlook } from '@/components/forecast/PerCategoryOutlook';
 import { CoachInsightCard } from '@/components/forecast/CoachInsightCard';
@@ -24,9 +25,10 @@ export default async function ForecastPage() {
   // month (last completed calendar month, CLAUDE.md §8f) — the same basis
   // Overview's own EOY projection uses — so the two screens agree instead
   // of Forecast counting partial current-month activity Overview doesn't.
-  const { year, month } = activeWorkingMonth(now, monthsWithActivity(transactions));
+  // A past year has nothing to forecast: the page shows how it went instead.
+  const { year, month, isPast } = await getViewPeriod(now, transactions);
 
-  const ytd = ytdAverages({
+  const avg = rollingAverages({
     transactions,
     year,
     endMonth: month,
@@ -45,7 +47,8 @@ export default async function ForecastPage() {
     );
   }
   const lastActualBalance = eomBalanceEUR(year, month);
-  const monthsRemaining = 11 - month;
+  const target = projectionTarget(year, month);
+  const monthsAhead = isPast ? 0 : target.monthsAhead;
 
   const points = projectionSeries({
     accounts,
@@ -54,11 +57,11 @@ export default async function ForecastPage() {
     year,
     month,
     pastMonths: 12,
-    forwardMonths: monthsRemaining,
-    avgNet: ytd.avgNet,
+    forwardMonths: monthsAhead,
+    avgNet: avg.avgNet,
   });
 
-  const eoyBalance = lastActualBalance + ytd.avgNet * monthsRemaining;
+  const eoyBalance = lastActualBalance + avg.avgNet * monthsAhead;
 
   const expenseBurn = burnRatesEUR({
     transactions,
@@ -78,33 +81,37 @@ export default async function ForecastPage() {
   return (
     <>
       <ForecastHero
-        avgNet={ytd.avgNet}
-        monthsElapsed={ytd.monthsElapsed}
-        year={year}
-        todayBalance={balanceNow}
+        avgNet={avg.avgNet}
+        avgMonths={avg.months}
+        year={isPast ? year : target.year}
+        isPast={isPast}
+        startBalance={isPast ? eomBalanceEUR(year - 1, 11) : balanceNow}
         eoyBalance={eoyBalance}
         points={points}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_1.05fr]">
+      <div className={isPast ? 'grid gap-5' : 'grid gap-5 lg:grid-cols-[1fr_1.05fr]'}>
+        {isPast ? null : (
         <section className="glass flex flex-col gap-5 !rounded-[34px] p-[24px] px-[26px]">
           <CoachInsightCard
             balanceNow={balanceNow}
-            avgNet={ytd.avgNet}
-            savingsRate={ytd.savingsRate}
+            avgNet={avg.avgNet}
+            savingsRate={avg.savingsRate}
             now={now}
           />
           <PerCategoryOutlook rows={expenseBurn} limit={5} />
         </section>
+        )}
 
         <section className="glass flex flex-col gap-6 !rounded-[34px] p-[24px] px-[26px]">
           <BurnRateTable
             title="Expense burn rate"
-            subtitle={`Every expense category, ${year} to date.`}
+            subtitle={isPast ? `Every expense category in ${year}.` : 'Every expense category, last 12 months.'}
             head="Category"
             rows={expenseBurn}
-            monthsElapsed={ytd.monthsElapsed}
-            emptyMessage="No expense data this year yet."
+            monthsElapsed={avg.months}
+            monthLabel={monthName(month, true)} totalLabel={isPast ? `${year} total` : undefined}
+            emptyMessage="No expense data in these 12 months."
             totalsTone="neg"
           />
           {incomeBurn.length > 0 ? (
@@ -113,8 +120,9 @@ export default async function ForecastPage() {
               subtitle="Hidden entirely when no income rows exist."
               head="Source"
               rows={incomeBurn}
-              monthsElapsed={ytd.monthsElapsed}
-              emptyMessage="No income data this year yet."
+              monthsElapsed={avg.months}
+              monthLabel={monthName(month, true)} totalLabel={isPast ? `${year} total` : undefined}
+              emptyMessage="No income data in these 12 months."
               totalsTone="pos"
             />
           ) : null}

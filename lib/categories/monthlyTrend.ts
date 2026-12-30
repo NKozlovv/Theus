@@ -41,6 +41,15 @@ export function buildTrendMonths(endYear: number, endMonth: number, count: numbe
 }
 
 /**
+ * Average of the last 12 columns — the 12 months ending with the last visible
+ * one — over `avgMonths`, the number of those that have data. In early months
+ * that reaches back into last year's columns, which the table doesn't show.
+ */
+export function rollingAverage(values: number[], avgMonths: number): number {
+  return avgMonths > 0 ? values.slice(-12).reduce((s, v) => s + v, 0) / avgMonths : 0;
+}
+
+/**
  * Per-category (and per-subcategory) EUR totals for each month in `months`.
  * Categories are sorted by total spend (desc) across the window; each
  * category's subcategories are sorted the same way and dropped entirely if

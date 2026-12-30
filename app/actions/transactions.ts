@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getHistoricalRate } from '@/lib/fx';
 import { TRAVEL_CATEGORY, enforceTripRule } from '@/lib/transactions/constants';
+import { completeSplit, type SplitPart } from '@/lib/transactions/splits';
 import {
   MAX_COMMENT,
   MAX_LABEL,
@@ -31,6 +32,11 @@ export interface TxInput {
   fx_rate?: number | null;
 }
 
+export interface SplitTxInput extends TxInput {
+  /** Parts with a category; the unassigned rest is worked out here. Empty = one whole transaction. */
+  parts: SplitPart[];
+}
+
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
 type TxPatch = Partial<Omit<TxInput, 'budget_id'>>;
@@ -39,9 +45,36 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 /** Rows per `.in('id', …)` request — keeps the PostgREST URL well under proxy limits. */
 const BULK_CHUNK = 100;
 
+/** More parts than anyone would type in; bounds the payload. */
+const MAX_SPLIT_PARTS = 50;
+
 function bumpPaths() {
   revalidatePath('/transactions');
   revalidatePath('/dashboard');
+}
+
+/**
+ * Adds the sibling parts of any split among `ids`. Deleting or re-homing only
+ * some parts of one purchase would leave an account balance that matches no
+ * bank statement, so those edits always take the whole split.
+ */
+async function withSplitSiblings(supabase: Supabase, ids: string[]): Promise<string[]> {
+  const all = new Set(ids);
+  const splitIds = new Set<string>();
+  for (let i = 0; i < ids.length; i += BULK_CHUNK) {
+    // `*` rather than `split_id`: works before the split migration has run too.
+    const { data, error } = await supabase.from('transactions').select('*').in('id', ids.slice(i, i + BULK_CHUNK));
+    if (error) throw new Error(error.message);
+    for (const t of data ?? []) if (t.split_id) splitIds.add(t.split_id as string);
+  }
+  const splits = [...splitIds];
+  // Small chunks: a split has up to MAX_SPLIT_PARTS + 1 rows and a response stops at 1000 (CLAUDE.md §8g).
+  for (let i = 0; i < splits.length; i += 15) {
+    const { data, error } = await supabase.from('transactions').select('id').in('split_id', splits.slice(i, i + 15));
+    if (error) throw new Error(error.message);
+    for (const t of data ?? []) all.add(t.id as string);
+  }
+  return [...all];
 }
 
 /**
@@ -162,6 +195,100 @@ export async function createTransactionAction(input: TxInput): Promise<ActionRes
   }
 }
 
+/**
+ * Creates (`id` null) or replaces a transaction that is — or was — split.
+ * Goes through the `save_split_transaction` DB function so the parts are
+ * swapped in one step; see docs/split-transactions-migration.sql.
+ */
+export async function saveSplitTransactionAction(id: string | null, input: SplitTxInput): Promise<ActionResult> {
+  try {
+    if (id !== null && !isUuid(id)) return { ok: false, error: 'Invalid transaction.' };
+    if (!isUuid(input?.budget_id)) return { ok: false, error: 'Invalid budget.' };
+    const clean = sanitizeTxPatch(input);
+    if (!clean.ok) return clean;
+    const tx = clean.value;
+    if (!tx.date || !tx.type || !tx.amount || !tx.currency) {
+      return { ok: false, error: 'Date, type, amount and currency are required.' };
+    }
+    if (!Array.isArray(input.parts) || input.parts.length > MAX_SPLIT_PARTS) return { ok: false, error: 'Invalid split.' };
+
+    const parts: SplitPart[] = [];
+    for (const raw of input.parts) {
+      const p = sanitizeTxPatch(raw);
+      if (!p.ok) return p;
+      parts.push({
+        category: p.value.category ?? null,
+        subcategory: p.value.subcategory ?? null,
+        trip: p.value.trip ?? null,
+        amount: p.value.amount ?? 0,
+      });
+    }
+    if (parts.length > 0 && tx.type === 'adjustment') return { ok: false, error: 'Adjustments can’t be split.' };
+    const whole: SplitPart = {
+      category: tx.category ?? null,
+      subcategory: tx.subcategory ?? null,
+      trip: tx.trip ?? null,
+      amount: tx.amount,
+    };
+    const pieces = parts.length > 0 ? completeSplit(tx.amount, parts) : [whole];
+    if (!pieces) return { ok: false, error: 'Each part needs a category and an amount, and together they can’t exceed the total.' };
+
+    const supabase = await createClient();
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !userData.user) return { ok: false, error: 'Not authenticated' };
+
+    if (tx.account_id) {
+      const { data: acc } = await supabase
+        .from('accounts')
+        .select('id')
+        .eq('id', tx.account_id)
+        .eq('budget_id', input.budget_id)
+        .maybeSingle();
+      if (!acc) return { ok: false, error: 'Account not found in this budget.' };
+    }
+
+    let fxRate: number | null = null;
+    if (tx.currency === 'USD') {
+      if (id) {
+        // Same as a plain edit: the rate the transaction was booked at stays.
+        const { data: old } = await supabase.from('transactions').select('fx_rate').eq('id', id).maybeSingle();
+        fxRate = (old?.fx_rate as number | null | undefined) ?? null;
+      }
+      fxRate ??= await getHistoricalRate(tx.date);
+    }
+
+    const splitId = pieces.length > 1 ? crypto.randomUUID() : null;
+    const rows = pieces.map((p) => ({
+      ...enforceTripRule(p),
+      date: tx.date,
+      type: tx.type,
+      currency: tx.currency,
+      fx_rate: fxRate,
+      account_id: tx.account_id ?? null,
+      comment: tx.comment ?? null,
+      split_id: splitId,
+    }));
+    const { error } = await supabase.rpc('save_split_transaction', {
+      p_budget_id: input.budget_id,
+      p_tx_id: id,
+      p_rows: rows,
+    });
+    if (error) {
+      const missing = error.code === 'PGRST202' || error.code === '42883';
+      return {
+        ok: false,
+        error: missing
+          ? 'Splitting isn’t set up in the database yet — run docs/split-transactions-migration.sql in Supabase.'
+          : error.message,
+      };
+    }
+    bumpPaths();
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
 export interface TransferInput {
   budget_id: string;
   date: string;
@@ -274,7 +401,7 @@ export async function deleteTransactionAction(id: string): Promise<ActionResult>
   try {
     if (!isUuid(id)) return { ok: false, error: 'Invalid transaction.' };
     const supabase = await createClient();
-    const { error } = await supabase.from('transactions').delete().eq('id', id);
+    const { error } = await supabase.from('transactions').delete().in('id', await withSplitSiblings(supabase, [id]));
     if (error) return { ok: false, error: error.message };
     bumpPaths();
     return { ok: true, data: undefined };
@@ -288,8 +415,9 @@ export async function bulkDeleteTransactionsAction(ids: string[]): Promise<Actio
   if (ids.length === 0) return { ok: true, data: undefined };
   try {
     const supabase = await createClient();
-    for (let i = 0; i < ids.length; i += BULK_CHUNK) {
-      const { error } = await supabase.from('transactions').delete().in('id', ids.slice(i, i + BULK_CHUNK));
+    const allIds = await withSplitSiblings(supabase, ids);
+    for (let i = 0; i < allIds.length; i += BULK_CHUNK) {
+      const { error } = await supabase.from('transactions').delete().in('id', allIds.slice(i, i + BULK_CHUNK));
       if (error) return { ok: false, error: error.message };
     }
     bumpPaths();
@@ -306,10 +434,27 @@ export async function bulkUpdateTransactionsAction(ids: string[], patch: TxPatch
   if (!clean.ok) return clean;
   try {
     const supabase = await createClient();
-    if (clean.value.account_id && !(await accountMatchesTransactions(supabase, clean.value.account_id, ids))) {
-      return { ok: false, error: 'Account not found in this budget.' };
+    // The parts of a split differ only in these; anything else in the patch
+    // belongs to the purchase as a whole.
+    const { category, subcategory, trip, amount, ...shared } = clean.value;
+    if (Object.keys(shared).length > 0) {
+      const wholeIds = await withSplitSiblings(supabase, ids);
+      if (shared.account_id && !(await accountMatchesTransactions(supabase, shared.account_id, wholeIds))) {
+        return { ok: false, error: 'Account not found in this budget.' };
+      }
+      for (let i = 0; i < wholeIds.length; i += BULK_CHUNK) {
+        const { error } = await supabase.from('transactions').update(shared).in('id', wholeIds.slice(i, i + BULK_CHUNK));
+        if (error) return { ok: false, error: error.message };
+      }
     }
-    const finalPatch = enforceTripRule(clean.value);
+    const own = Object.fromEntries(
+      Object.entries({ category, subcategory, trip, amount }).filter(([, v]) => v !== undefined),
+    ) as Pick<TxPatch, 'category' | 'subcategory' | 'trip' | 'amount'>;
+    if (Object.keys(own).length === 0) {
+      bumpPaths();
+      return { ok: true, data: undefined };
+    }
+    const finalPatch = enforceTripRule(own);
     // Setting `trip` without also setting `category` (bulk "tag with a
     // trip" on transactions that are already Travel) is the one case
     // enforceTripRule can't cover — it only fires when `category` itself is

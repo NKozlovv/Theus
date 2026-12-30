@@ -18,10 +18,13 @@ export interface SavingsRateMonth {
  * chart (zero line + fixed ±25% scale) plus a three-row ranked summary.
  * design_handoff_theus_rehaul README "Savings rate panel".
  */
-export function SavingsRatePanel({ months, avgRatePct, savingsThisYear }: {
+export function SavingsRatePanel({ months, avgRatePct, year, yearRatePct, savedInYear }: {
   months: SavingsRateMonth[];
+  /** Over the last 12 months. */
   avgRatePct: number;
-  savingsThisYear: number;
+  year: number;
+  yearRatePct: number;
+  savedInYear: number;
 }) {
   // A fixed ±25% scale clamps every month above that to the same maxed-out
   // bar height — two real months at +52% and +31% would render identically.
@@ -38,7 +41,7 @@ export function SavingsRatePanel({ months, avgRatePct, savingsThisYear }: {
   const worst = ranked[ranked.length - 1];
 
   const summaryRows: { hue: string; label: string; pct: number; amount: number }[] = [
-    { hue: 'var(--indigo)', label: 'Saved this year', pct: Math.round(avgRatePct), amount: savingsThisYear },
+    { hue: 'var(--indigo)', label: `Saved in ${year}`, pct: Math.round(yearRatePct), amount: savedInYear },
     ...(best ? [{ hue: 'var(--teal)', label: 'Best month', pct: Math.round(best.pct), amount: best.net }] : []),
     ...(worst && worst !== best
       ? [{ hue: 'var(--coral)', label: 'Weakest month', pct: Math.round(worst.pct), amount: worst.net }]
@@ -53,7 +56,7 @@ export function SavingsRatePanel({ months, avgRatePct, savingsThisYear }: {
         </div>
         <div className="flex shrink-0 items-center gap-2 rounded-full bg-indigo/[0.12] px-3 py-1.5">
           <span className="block h-0 w-[14px] border-t-2 border-dashed border-indigo" />
-          <span className="text-[11.5px] font-bold text-indigo-dark">Avg {Math.round(avgRatePct)}%</span>
+          <span className="text-[11.5px] font-bold text-indigo-dark">12-mo avg {Math.round(avgRatePct)}%</span>
         </div>
       </div>
 
@@ -74,7 +77,7 @@ export function SavingsRatePanel({ months, avgRatePct, savingsThisYear }: {
             const labelTop = positive ? POS_H - height - 17 : POS_H + height + 4;
             const tone = positive ? 'var(--in)' : 'var(--out)';
             return (
-              <div key={m.label} className="relative flex-1" title={`${m.label}: ${fmtEUR(m.net, { decimals: 0 })}`}>
+              <div key={m.label} className="relative max-w-[72px] flex-1" title={`${m.label}: ${fmtEUR(m.net, { decimals: 0 })}`}>
                 <div
                   className={'bar absolute left-[14%] right-[14%]' + (positive ? '' : ' bar-negative')}
                   style={{
@@ -103,7 +106,7 @@ export function SavingsRatePanel({ months, avgRatePct, savingsThisYear }: {
         {months.map((m) => (
           <div
             key={m.label}
-            className="flex-1 text-center text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-mute"
+            className="max-w-[72px] flex-1 text-center text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-mute"
           >
             {m.label}
           </div>

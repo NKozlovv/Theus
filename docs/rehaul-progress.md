@@ -3042,3 +3042,18 @@ Built from the `Theus Investing v2` / `Theus RSU` design prototypes.
   `/investing`, `/rsu`, `/members`, `/import`, `/coach` added to the middleware's protected prefixes.
 - Supabase dashboard: `https://p-budget.vercel.app/**` is already an allowed redirect URL, which covers
   `/auth/callback`. Not yet run against a live project.
+
+---
+
+## Split transactions + year handling (2026-12-30, branch `claude/transaction-split-year-handling-34dae2`)
+
+- **Migration:** `docs/split-transactions-migration.sql` (`transactions.split_id`, `save_split_transaction()`).
+  Everything except saving a split works without it.
+- **Splits:** "Split" button in the transaction form, expanded rows and a "Split" filter in Transactions, unassigned
+  rest under "Uncategorised". Rules in CLAUDE.md §8l. The Sparkasse duplicate check matches a split on its full amount.
+  Not done: splitting on the import review screen (import first, split afterwards).
+- **Years:** year picker in the nav (replaces Trends' own), 12-month averages everywhere, "Year against year" on
+  Overview, year totals on Categories, "All of <year>" in the Transactions month filter. Rules in CLAUDE.md §8m.
+- **Tooling:** Vitest had no `@/` alias, so no test could load; fixed in `vitest.config.ts`.
+- **Verified** against a local mock of Supabase (PGlite, migration applied), including a clock moved to Feb 2027.
+  Not yet run against the live database.

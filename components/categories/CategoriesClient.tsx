@@ -18,6 +18,7 @@ export function CategoriesClient({
   income,
   subSummariesByCatId,
   monthLabel,
+  year,
 }: {
   budgetId: string;
   expense: CategorySummary[];
@@ -25,6 +26,7 @@ export function CategoriesClient({
   /** category.id → its subcategory summaries (this month + YTD). */
   subSummariesByCatId: Record<string, SubcategorySummary[]>;
   monthLabel: string;
+  year: number;
 }) {
   const router = useRouter();
   const [openCategory, setOpenCategory] = useState<string | null>(null);
@@ -47,24 +49,27 @@ export function CategoriesClient({
 
   return (
     <>
-      <CategoriesSummaryCard summaries={expense} monthLabel={monthLabel} />
+      <CategoriesSummaryCard summaries={expense} monthLabel={monthLabel} year={year} />
 
       <div className="glass !rounded-[26px] p-[10px]">
         {expense.length === 0 ? (
           <div className="px-5 py-12 text-center text-[13px] text-ink-mute">No expense categories yet.</div>
         ) : (
           <>
-            <div className="grid grid-cols-[minmax(150px,1.1fr)_minmax(0,1.6fr)_110px_100px_34px] gap-4 px-[18px] pb-1.5 pt-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-mute">
+            <div className="grid grid-cols-[minmax(150px,1.1fr)_minmax(0,1.5fr)_100px_100px_100px_34px] gap-4 px-[18px] pb-1.5 pt-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-mute">
               <span>Category</span>
               <span>Pace vs avg</span>
-              <span>This month</span>
-              <span>YTD avg / mo</span>
+              <span>{monthLabel}</span>
+              <span>12-mo avg</span>
+              <span>{year} total</span>
               <span />
             </div>
             {expense.map((s) => (
               <CategoryRow
                 key={s.category.id}
                 summary={s}
+                monthLabel={monthLabel}
+                year={year}
                 open={openCategory === s.category.id}
                 onToggle={() => setOpenCategory((cur) => (cur === s.category.id ? null : s.category.id))}
                 onEdit={() => setEditingCatId(s.category.id)}
@@ -75,7 +80,7 @@ export function CategoriesClient({
         )}
       </div>
 
-      <IncomeRecap summaries={income} onEdit={(id) => setEditingCatId(id)} onAdd={() => setAddingIncome(true)} />
+      <IncomeRecap summaries={income} monthLabel={monthLabel} year={year} onEdit={(id) => setEditingCatId(id)} onAdd={() => setAddingIncome(true)} />
 
       {/* Add expense category (from header button) */}
       <Modal

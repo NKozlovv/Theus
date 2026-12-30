@@ -4,14 +4,14 @@ import type { BurnRateRow } from '@/lib/balance';
 
 interface OutlookRow {
   name: string;
-  /** YTD monthly average ("budget" baseline). */
+  /** 12-month average ("budget" baseline). */
   avg: number;
-  /** Projected next month at YTD pace. */
+  /** Projected next month at the average pace. */
   projected: number;
 }
 
 function trendNote(avg: number, projected: number): string {
-  if (avg <= 0) return 'No spend yet this year.';
+  if (avg <= 0) return 'No spend in the last 12 months.';
   const pctDiff = (projected - avg) / avg;
   if (pctDiff > 0.05) return 'Trending above your average.';
   if (pctDiff < -0.05) return 'Trending below your average.';
@@ -46,7 +46,7 @@ export function PerCategoryOutlook({
       <div>
         <h2 className="text-[20px] font-extrabold -tracking-[0.025em] text-ink">Categories to watch</h2>
         <p className="mt-1.5 text-[13.5px] font-medium text-ink-soft">
-          Average so far this year against next month&apos;s projection, which leans toward the
+          Average of the last 12 months against next month&apos;s projection, which leans toward the
           most recent month.
         </p>
       </div>

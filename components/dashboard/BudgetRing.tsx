@@ -12,25 +12,28 @@ const C_INNER = 2 * Math.PI * R_INNER; // 257.61
  * Budget ring — spend-of-income for the working month, with the v4
  * over-income arc (design_handoff_theus_rehaul README "Budget ring
  * card"). Ring color is decided by this month's savings rate against
- * the YTD average, not fixed thresholds — there's no --warn band.
+ * the 12-month average, not fixed thresholds — there's no --warn band.
  */
 export function BudgetRing({
   spent,
   income,
   avgSavingsRate,
   monthLabel,
+  wholeYear = false,
 }: {
   spent: number;
   income: number;
-  /** YTD average savings rate, 0–1 (same figure the Savings rate panel labels "Avg"). */
+  /** 12-month average savings rate, 0–1 (same figure the Savings rate panel labels "Avg"). */
   avgSavingsRate: number;
   monthLabel: string;
+  /** The figures cover a full year, which would only be compared with itself. */
+  wholeYear?: boolean;
 }) {
   const ratio = income > 0 ? spent / income : 0;
   const over = ratio > 1;
   const curRatePct = income > 0 ? ((income - spent) / income) * 100 : 0;
   const avgRatePct = avgSavingsRate * 100;
-  const color = over || curRatePct < avgRatePct ? 'var(--out)' : 'var(--in)';
+  const color = over || (!wholeYear && curRatePct < avgRatePct) ? 'var(--out)' : 'var(--in)';
 
   const outerOffset = C_OUTER * (1 - Math.min(ratio, 1));
   const overshootRatio = Math.min(Math.max(ratio - 1, 0), 1);
@@ -44,6 +47,8 @@ export function BudgetRing({
 
   const caption = over
     ? `Over income by ${Math.round((ratio - 1) * 100)}%`
+    : wholeYear
+      ? `${Math.round(curRatePct)}% saved`
     : curRatePct >= avgRatePct
       ? `Above your ${Math.round(avgRatePct)}% average`
       : `Below your ${Math.round(avgRatePct)}% average`;
