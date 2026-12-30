@@ -14,17 +14,25 @@ export function StatStrip({
   budgetFxRate: number;
 }) {
   let inEUR = 0;
-  let outEUR = 0;
+  let spentEUR = 0;
+  let refundedEUR = 0;
   for (const t of transactions) {
     const eur = txToEUR(t, budgetFxRate);
     if (t.type === 'income') inEUR += eur;
-    else if (t.type === 'expense') outEUR += eur;
+    else if (t.type === 'expense') {
+      // A refund is a negative expense: it reduces spend, it isn't spend.
+      if (eur < 0) refundedEUR -= eur;
+      else spentEUR += eur;
+    }
   }
-  const net = inEUR - outEUR;
+  // Refunds come off what went out. When they outweigh it (e.g. the Refunds
+  // filter), Money out stops at zero and Net carries the difference.
+  const outEUR = Math.max(0, spentEUR - refundedEUR);
+  const net = inEUR - spentEUR + refundedEUR;
 
   const tiles = [
     { hue: 'var(--teal)', label: 'Money in', value: fmtEUR(inEUR), color: '#12a08c' },
-    { hue: 'var(--coral)', label: 'Money out', value: fmtEUR(-outEUR), color: '#d94a6f' },
+    { hue: 'var(--coral)', label: 'Money out', value: fmtEUR(outEUR === 0 ? 0 : -outEUR), color: '#d94a6f', sub: refundedEUR > 0 ? `${fmtEUR(refundedEUR)} refunded` : '' },
     { hue: 'var(--navy)', label: 'Net', value: fmtEUR(net), color: '#151a2d' },
   ];
 
@@ -42,6 +50,7 @@ export function StatStrip({
           >
             {tile.value}
           </div>
+          {tile.sub ? <div className="mt-1 text-[12px] font-semibold text-ink-soft">{tile.sub}</div> : null}
         </div>
       ))}
     </div>
