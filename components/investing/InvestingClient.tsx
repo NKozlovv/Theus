@@ -185,8 +185,12 @@ export function InvestingClient({
   const pl = value - invested + position.realised;
   const atWork = peakCash(lots);
   const plPct = atWork ? (pl / atWork) * 100 : 0;
+  // Own money in the position: buys less sales, so selling and buying back
+  // doesn't count the same euros twice. (Unlike `invested`, the FIFO cost,
+  // which includes gains that were realised and bought back in.)
+  const netIn = lots.reduce((a, l) => a + netCash(l), 0);
   // Money at the broker not yet turned into shares. Buys draw it down, sales top it up.
-  const cash = broker ? Math.round((broker.transferred - lots.reduce((a, l) => a + netCash(l), 0)) * 100) / 100 : null;
+  const cash = broker ? Math.round((broker.transferred - netIn) * 100) / 100 : null;
   const sales = lots.filter((l) => l.type === 'sell').length;
   const dayAbs = shares * (live - prevClose);
   const dayPct = prevClose ? (live / prevClose - 1) * 100 : 0;
@@ -229,10 +233,10 @@ export function InvestingClient({
     return out;
   }, [lots, history, hy, lastM, inProg, today]);
   const maxMove = Math.max(1, ...months.map((x) => Math.abs(x.ret)));
-  const flowTot = cur.sv + cur.bought + Math.max(0, cur.ret);
+  const flowTot = cur.sv + Math.max(0, cur.inv) + Math.max(0, cur.ret);
   const flowSegs = [
     { v: cur.sv, color: '#9aa3bd', t: 'Start ' + eur(cur.sv, 0) },
-    { v: cur.bought, color: '#4a5ce0', t: 'Bought ' + eur(cur.bought, 0) },
+    { v: cur.inv, color: '#4a5ce0', t: 'Invested ' + eur(cur.inv, 0) },
     { v: Math.max(0, cur.ret), color: '#1fb9a4', t: 'Return ' + signed(cur.ret, 0) },
   ].filter((s) => s.v > 0);
   const lossSeg = !posRet && flowTot > 0 ? { v: Math.abs(cur.ret), t: 'Loss ' + signed(cur.ret, 0) } : null;
@@ -252,7 +256,7 @@ export function InvestingClient({
   const X = (y: number) => (y / H) * 1000;
   const Y = (v: number) => 320 - (v / maxV) * 300;
   const line = (arr: number[]) => arr.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(' ');
-  const contribAbs = base.contribs.map((c) => c + invested);
+  const contribAbs = base.contribs.map((c) => c + netIn);
   const valueLine = line(base.vals);
   const bandPath =
     line(hi.vals) + ' ' + lo.vals.map((v, i) => `L${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).reverse().join(' ') + ' Z';
@@ -413,9 +417,25 @@ export function InvestingClient({
 
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
             <Tile label="Start of year" value={eur(cur.sv, 0)} sub={cur.sv ? 'value on 1 Jan' : 'nothing invested yet'} />
-            <Tile label="Invested" value={eur(cur.bought, 0)} sub={openAmt ? `incl. ${eur(openAmt, 0)} opening position` : `${buys} buys`} color="#3a49c4" />
+            <Tile
+              label="Invested"
+              value={eur(cur.inv, 0)}
+              sub={
+                yearSales.length > 0
+                  ? `${eur(cur.bought, 0)} bought − ${eur(cur.sold, 0)} sold`
+                  : openAmt
+                    ? `incl. ${eur(openAmt, 0)} opening position`
+                    : `${buys} buys`
+              }
+              color="#3a49c4"
+            />
             {yearSales.length > 0 ? (
-              <Tile label="Sold" value={eur(cur.sold, 0)} sub={`${signed(yearRealised, 0)} realised (FIFO)`} />
+              <Tile
+                label="Realised"
+                value={signed(yearRealised, 0)}
+                sub={`${yearSales.length} ${yearSales.length === 1 ? 'sale' : 'sales'}, FIFO, after fees`}
+                color={yearRealised >= 0 ? POS : NEG}
+              />
             ) : null}
             <Tile label="Return" value={signed(cur.ret, 0)} sub="market move, after fees" color={posRet ? POS : NEG} />
             <Tile label={inProg ? 'Balance today' : 'End of year'} value={eur(cur.ev, 0)} sub={inProg ? 'EoY figure lands 31 Dec' : 'value on 31 Dec'} />
@@ -611,7 +631,7 @@ export function InvestingClient({
               <div>
                 <div className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute">You put in</div>
                 <div className="mt-1 text-2xl font-extrabold -tracking-[0.03em] tabular-nums">{big(endC)}</div>
-                <div className="text-[12px] font-semibold text-ink-soft">{big(invested)} so far + {big(base.contribs[H] ?? 0)} new</div>
+                <div className="text-[12px] font-semibold text-ink-soft">{big(netIn)} so far + {big(base.contribs[H] ?? 0)} new</div>
               </div>
               <div>
                 <div className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute">Growth earned</div>
