@@ -80,7 +80,9 @@ export function TransactionsClient({
   const filtered = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
     const rows = allTransactions.filter((t) => {
-      if (filters.type !== 'All' && t.type !== filters.type) return false;
+      if (filters.type === 'refund') {
+        if (t.type !== 'expense' || t.amount >= 0) return false;
+      } else if (filters.type !== 'All' && t.type !== filters.type) return false;
       if (filters.account !== 'All' && t.account_id !== filters.account) return false;
       if (filters.category !== 'All') {
         const matchesUncategorised = filters.category === UNCATEGORISED && isUncategorised(t.category);

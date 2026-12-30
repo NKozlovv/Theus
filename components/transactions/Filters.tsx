@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils';
 import type { Account, Category, Subcategory, TxType } from '@/lib/supabase/types';
 
 export interface TxFilterValue {
-  type: 'All' | TxType;
+  /** 'refund' isn't a stored type: it's an expense with a negative amount. */
+  type: 'All' | TxType | 'refund';
   account: string;
   category: string;
   subcategory: string;
@@ -19,8 +20,9 @@ export function emptyTxFilters(): TxFilterValue {
   return { type: 'All', account: 'All', category: 'All', subcategory: 'All', month: 'All', search: '' };
 }
 
-const TYPE_PILLS: Array<{ value: TxType; label: string }> = [
+const TYPE_PILLS: Array<{ value: TxType | 'refund'; label: string }> = [
   { value: 'expense', label: 'Expenses' },
+  { value: 'refund', label: 'Refunds' },
   { value: 'income', label: 'Income' },
   { value: 'adjustment', label: 'Adjustments' },
 ];
