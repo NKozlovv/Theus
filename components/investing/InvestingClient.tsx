@@ -196,7 +196,9 @@ export function InvestingClient({
   const dayPct = prevClose ? (live / prevClose - 1) * 100 : 0;
   const avg = shares ? invested / shares : 0;
   const up = pl >= 0;
-  const ahead = live >= avg;
+  // Paper gain on the shares held right now, against their FIFO cost.
+  const unrealised = value - invested;
+  const unrealisedPct = invested ? (unrealised / invested) * 100 : 0;
   const [vWhole = '0', vCents = '00'] = value.toFixed(2).split('.');
   const fees = lots.reduce((a, l) => a + l.fee, 0);
 
@@ -374,22 +376,24 @@ export function InvestingClient({
             <Tile label="Shares held" value={shares.toLocaleString('en-US', { maximumFractionDigits: 4 })} sub={`${lots.length} transactions`} />
             <Tile label="Cost of shares held" value={eur(invested, 0)} sub={`FIFO · ${eur(fees)} fees paid in total`} />
             <Tile label="Average cost" value={eur(avg, 3)} sub="per share, fees included = break-even" />
-            {shares > 0 ? (
-              <Tile
-                label={ahead ? 'Cushion' : 'To break even'}
-                value={ahead ? pct((live / avg - 1) * 100) : pct((avg / live - 1) * 100)}
-                sub={ahead ? 'price can fall this much before a loss' : 'price rise needed to recover'}
-                color={ahead ? POS : NEG}
-              />
-            ) : null}
-            {sales > 0 ? (
-              <Tile
-                label="Realised gains"
-                value={signed(position.realised, 0)}
-                sub={`${sales} ${sales === 1 ? 'sale' : 'sales'}, FIFO, after fees`}
-                color={position.realised >= 0 ? POS : NEG}
-              />
-            ) : null}
+            <Tile
+              label="Unrealised P/L"
+              value={signed(unrealised, 0)}
+              sub={`${pct(unrealisedPct)} on the shares you hold`}
+              color={unrealised >= 0 ? POS : NEG}
+            />
+            <Tile
+              label="Realised P/L"
+              value={signed(position.realised, 0)}
+              sub={`${sales} ${sales === 1 ? 'sale' : 'sales'}, FIFO, after fees`}
+              color={position.realised >= 0 ? POS : NEG}
+            />
+            <Tile
+              label="Overall P/L · all years"
+              value={signed(pl, 0)}
+              sub={`${pct(plPct)} · realised + unrealised`}
+              color={up ? POS : NEG}
+            />
           </div>
         ) : (
           <div className="rounded-[22px] bg-white/40 p-6 text-center text-[13.5px] font-semibold text-ink-soft">
