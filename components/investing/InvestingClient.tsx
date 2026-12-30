@@ -8,7 +8,7 @@ import { LotModal, type LotModalMode } from './LotModal';
 import { savePlanAction } from '@/app/actions/investing';
 import type { SavedPlan } from '@/lib/data/investing';
 import type { MarketData } from '@/lib/market';
-import { lotCost, period, simulate, type Lot, type PricePoint } from '@/lib/investing/calc';
+import { fifo, netCash, peakCash, period, simulate, type Lot, type PricePoint } from '@/lib/investing/calc';
 import { big, eur, monthShort, pct, signed } from '@/lib/investing/format';
 import { toISO } from '@/lib/rsu/calc';
 import type { InvestmentLot } from '@/lib/supabase/types';
@@ -115,6 +115,7 @@ export function InvestingClient({
   plan: savedPlan,
   market,
   today,
+  broker,
 }: {
   budgetId: string;
   ticker: string;
@@ -122,6 +123,8 @@ export function InvestingClient({
   plan: SavedPlan;
   market: MarketData | null;
   today: string;
+  /** The IB cash account and its balance; null if there is no such account. */
+  broker: { name: string; transferred: number } | null;
 }) {
   const lots: Lot[] = useMemo(
     () => rawLots.map((l) => ({ id: l.id, type: l.type, date: l.date, shares: l.shares, price: l.price, fee: l.fee })),
@@ -144,7 +147,7 @@ export function InvestingClient({
   const initialPlan: Plan = useMemo(() => {
     if (savedPlan.p) return savedPlan.p;
     const yearAgo = String(Number(today.slice(0, 4)) - 1) + today.slice(4);
-    const last12 = lots.filter((l) => l.type === 'buy' && l.date > yearAgo).reduce((a, l) => a + lotCost(l), 0);
+    const last12 = lots.filter((l) => l.type !== 'open' && l.date > yearAgo).reduce((a, l) => a + netCash(l), 0);
     return last12 > 0 ? { ...DEFAULT_PLAN, contrib: Math.round(last12 / 250) * 250 } : DEFAULT_PLAN;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -173,15 +176,23 @@ export function InvestingClient({
   const H = p.horizon;
 
   // ── position ──
-  const shares = lots.reduce((a, l) => a + l.shares, 0);
-  const invested = lots.reduce((a, l) => a + lotCost(l), 0);
+  const position = useMemo(() => fifo(lots), [lots]);
+  const shares = position.shares;
+  /** FIFO cost of what's still held. */
+  const invested = position.basis;
   const value = shares * live;
-  const pl = value - invested;
-  const plPct = invested ? (pl / invested) * 100 : 0;
+  // All time = paper gain on what's held + gains locked in by sales.
+  const pl = value - invested + position.realised;
+  const atWork = peakCash(lots);
+  const plPct = atWork ? (pl / atWork) * 100 : 0;
+  // Money at the broker not yet turned into shares. Buys draw it down, sales top it up.
+  const cash = broker ? Math.round((broker.transferred - lots.reduce((a, l) => a + netCash(l), 0)) * 100) / 100 : null;
+  const sales = lots.filter((l) => l.type === 'sell').length;
   const dayAbs = shares * (live - prevClose);
   const dayPct = prevClose ? (live / prevClose - 1) * 100 : 0;
   const avg = shares ? invested / shares : 0;
   const up = pl >= 0;
+  const ahead = live >= avg;
   const [vWhole = '0', vCents = '00'] = value.toFixed(2).split('.');
   const fees = lots.reduce((a, l) => a + l.fee, 0);
 
@@ -199,9 +210,12 @@ export function InvestingClient({
     [lots, history, today],
   );
   const cy = ys.find((x) => x.y === hy);
-  const cur = cy ?? { y: hy, sv: 0, ev: 0, inv: 0, ret: 0, yld: 0, flows: [] as Lot[] };
+  const cur = cy ?? { y: hy, sv: 0, ev: 0, inv: 0, bought: 0, sold: 0, ret: 0, gain: 0, yld: 0, flows: [] as Lot[] };
   const posRet = cur.ret >= 0;
-  const openAmt = cur.flows.filter((l) => l.type === 'open').reduce((a, l) => a + lotCost(l), 0);
+  const openAmt = cur.flows.filter((l) => l.type === 'open').reduce((a, l) => a + netCash(l), 0);
+  const buys = cur.flows.filter((l) => l.type === 'buy').length;
+  const yearSales = cur.flows.filter((l) => l.type === 'sell');
+  const yearRealised = yearSales.reduce((a, l) => a + (position.sales.get(l.id)?.gain ?? 0), 0);
 
   const lastM = inProg ? Number(today.slice(5, 7)) - 1 : 11;
   const months = useMemo(() => {
@@ -215,10 +229,10 @@ export function InvestingClient({
     return out;
   }, [lots, history, hy, lastM, inProg, today]);
   const maxMove = Math.max(1, ...months.map((x) => Math.abs(x.ret)));
-  const flowTot = cur.sv + cur.inv + Math.max(0, cur.ret);
+  const flowTot = cur.sv + cur.bought + Math.max(0, cur.ret);
   const flowSegs = [
     { v: cur.sv, color: '#9aa3bd', t: 'Start ' + eur(cur.sv, 0) },
-    { v: cur.inv, color: '#4a5ce0', t: 'Invested ' + eur(cur.inv, 0) },
+    { v: cur.bought, color: '#4a5ce0', t: 'Bought ' + eur(cur.bought, 0) },
     { v: Math.max(0, cur.ret), color: '#1fb9a4', t: 'Return ' + signed(cur.ret, 0) },
   ].filter((s) => s.v > 0);
   const lossSeg = !posRet && flowTot > 0 ? { v: Math.abs(cur.ret), t: 'Loss ' + signed(cur.ret, 0) } : null;
@@ -323,22 +337,55 @@ export function InvestingClient({
             <Button onClick={() => setModal('buy')} className="!px-5 !py-3 !text-[14px]">
               Log a buy
             </Button>
+            {shares > 0 ? (
+              <Button variant="secondary" size="sm" onClick={() => setModal('sell')}>
+                Sell shares
+              </Button>
+            ) : null}
             <Button variant="secondary" size="sm" onClick={() => setModal('history')}>
               History · {lots.length}
             </Button>
           </div>
         </div>
+        {cash !== null && broker ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-white/40 px-5 py-3.5">
+            <div>
+              <div className={eyebrow}>Cash at IB · ready to invest</div>
+              <div className="mt-1 text-[12px] font-semibold text-ink-soft">
+                {eur(broker.transferred)} on the “{broker.name}” account − {eur(broker.transferred - cash)} net in shares
+                {cash < 0 ? '. Below zero: a transfer is missing, or your opening position was never on that account.' : ''}
+              </div>
+            </div>
+            <div className="text-[22px] font-extrabold tabular-nums" style={{ color: cash < 0 ? NEG : undefined }}>
+              {eur(cash)}
+            </div>
+          </div>
+        ) : (
+          <div className="text-[12px] font-semibold text-ink-mute">
+            Add a EUR account named “IB” and transfer money into it to see your uninvested cash here.
+          </div>
+        )}
         {hasLots ? (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
             <Tile label="Shares held" value={shares.toLocaleString('en-US', { maximumFractionDigits: 4 })} sub={`${lots.length} transactions`} />
-            <Tile label="Money put in" value={eur(invested, 0)} sub={`incl. ${eur(fees)} fees`} />
+            <Tile label="Cost of shares held" value={eur(invested, 0)} sub={`FIFO · ${eur(fees)} fees paid in total`} />
             <Tile label="Average cost" value={eur(avg, 3)} sub="per share, fees included = break-even" />
-            <Tile
-              label={up ? 'Cushion' : 'To break even'}
-              value={up ? pct((live / avg - 1) * 100) : pct((avg / live - 1) * 100)}
-              sub={up ? 'price can fall this much before a loss' : 'price rise needed to recover'}
-              color={up ? POS : NEG}
-            />
+            {shares > 0 ? (
+              <Tile
+                label={ahead ? 'Cushion' : 'To break even'}
+                value={ahead ? pct((live / avg - 1) * 100) : pct((avg / live - 1) * 100)}
+                sub={ahead ? 'price can fall this much before a loss' : 'price rise needed to recover'}
+                color={ahead ? POS : NEG}
+              />
+            ) : null}
+            {sales > 0 ? (
+              <Tile
+                label="Realised gains"
+                value={signed(position.realised, 0)}
+                sub={`${sales} ${sales === 1 ? 'sale' : 'sales'}, FIFO, after fees`}
+                color={position.realised >= 0 ? POS : NEG}
+              />
+            ) : null}
           </div>
         ) : (
           <div className="rounded-[22px] bg-white/40 p-6 text-center text-[13.5px] font-semibold text-ink-soft">
@@ -366,10 +413,13 @@ export function InvestingClient({
 
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
             <Tile label="Start of year" value={eur(cur.sv, 0)} sub={cur.sv ? 'value on 1 Jan' : 'nothing invested yet'} />
-            <Tile label="Invested" value={eur(cur.inv, 0)} sub={openAmt ? `incl. ${eur(openAmt, 0)} opening position` : `${cur.flows.length} buys`} color="#3a49c4" />
+            <Tile label="Invested" value={eur(cur.bought, 0)} sub={openAmt ? `incl. ${eur(openAmt, 0)} opening position` : `${buys} buys`} color="#3a49c4" />
+            {yearSales.length > 0 ? (
+              <Tile label="Sold" value={eur(cur.sold, 0)} sub={`${signed(yearRealised, 0)} realised (FIFO)`} />
+            ) : null}
             <Tile label="Return" value={signed(cur.ret, 0)} sub="market move, after fees" color={posRet ? POS : NEG} />
             <Tile label={inProg ? 'Balance today' : 'End of year'} value={eur(cur.ev, 0)} sub={inProg ? 'EoY figure lands 31 Dec' : 'value on 31 Dec'} />
-            <Tile label={inProg ? 'Yield · YTD' : 'Yield'} value={pct(cur.yld)} sub="money-weighted" color={posRet ? POS : NEG} />
+            <Tile label={inProg ? 'Gain · YTD' : 'Gain'} value={pct(cur.gain)} sub={`money-weighted ${pct(cur.yld)}`} color={posRet ? POS : NEG} />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -405,7 +455,7 @@ export function InvestingClient({
                   <thead>
                     <tr>
                       <th className={cn(th, 'text-left')}>Month</th>
-                      <th className={cn(th, 'text-right')}>Invested</th>
+                      <th className={cn(th, 'text-right')}>Net invested</th>
                       <th className={cn(th, 'text-right')}>Market move</th>
                       <th className={cn(th, 'w-[30%] text-left')} />
                       <th className={cn(th, 'text-right')}>Balance</th>
@@ -418,7 +468,7 @@ export function InvestingClient({
                       return (
                         <tr key={x.m}>
                           <td className={cn(td, 'text-[13px] font-bold')}>{monthShort(x.m)}{x.partial ? ' (so far)' : ''}</td>
-                          <td className={cn(td, 'text-right text-[13px] font-semibold text-[#3a49c4]')}>{x.inv ? eur(x.inv, 0) : '—'}</td>
+                          <td className={cn(td, 'text-right text-[13px] font-semibold text-[#3a49c4]')}>{x.inv ? signed(x.inv, 0) : '—'}</td>
                           <td className={cn(td, 'text-right text-[13px] font-bold')} style={{ color: c }}>{signed(x.ret, 0)}</td>
                           <td className={td}>
                             <div className="relative h-2.5">
@@ -446,10 +496,10 @@ export function InvestingClient({
                     <tr>
                       <th className={cn(th, 'text-left')}>Year</th>
                       <th className={cn(th, 'text-right')}>Start</th>
-                      <th className={cn(th, 'text-right')}>Invested</th>
+                      <th className={cn(th, 'text-right')}>Net invested</th>
                       <th className={cn(th, 'text-right')}>Return</th>
                       <th className={cn(th, 'text-right')}>End</th>
-                      <th className={cn(th, 'text-right')}>Yield</th>
+                      <th className={cn(th, 'text-right')}>Gain</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -465,7 +515,10 @@ export function InvestingClient({
                           <td className={cn(td, 'text-right text-[13px] font-semibold text-[#3a49c4]')}>{eur(x.inv, 0)}</td>
                           <td className={cn(td, 'text-right text-[13px] font-bold')} style={{ color: c }}>{signed(x.ret, 0)}</td>
                           <td className={cn(td, 'text-right text-[13.5px] font-extrabold')}>{eur(x.ev, 0)}</td>
-                          <td className={cn(td, 'text-right text-[13px] font-extrabold')} style={{ color: c }}>{pct(x.yld)}</td>
+                          <td className={cn(td, 'text-right')}>
+                            <div className="text-[13px] font-extrabold" style={{ color: c }}>{pct(x.gain)}</div>
+                            <div className="text-[11px] font-semibold text-ink-mute">mw {pct(x.yld)}</div>
+                          </td>
                         </tr>
                       );
                     })}
@@ -473,7 +526,7 @@ export function InvestingClient({
                 </table>
               </div>
               <div className="text-[12px] font-semibold text-ink-soft">
-                Yield is money-weighted: each buy only counts for the part of the year it was invested, so a December buy doesn’t dilute the year’s result. Fees are included in Invested, so Return is after fees.
+                Gain is the return on the money at work: the value at the start of the year plus the most new money you had in. “mw” is money-weighted, where each buy only counts for the part of the year it was invested. Both are after fees.
                 {` Your opening position counts as money put in on its “as of” date.`}
               </div>
             </div>
@@ -786,6 +839,7 @@ export function InvestingClient({
           onClose={() => setModal(null)}
           today={today}
           suggestedPrice={market ? market.price : null}
+          cash={cash}
         />
       ) : null}
     </div>

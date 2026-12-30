@@ -56,9 +56,17 @@ export function DayGroupedList({
             const avatarLabel = catName || (isInflow ? 'Income' : '');
             const initial = avatarLabel ? avatarLabel.charAt(0).toUpperCase() : '—';
             const isSelected = selectedIds.has(tx.id);
-            const amountColor = isInflow ? 'var(--in)' : 'var(--ink)';
             const showEurLine = tx.currency !== 'EUR';
             const signedEur = signedAmount({ type: tx.type, amount: txToEUR(tx, budgetFxRate) });
+            // Direction comes from the signed value, not the type: the
+            // receiving leg of a transfer is a positive adjustment, and a
+            // refund is a negative expense — both put money into the account.
+            const moneyIn = signedAmount({ type: tx.type, amount: tx.amount }) > 0;
+            const isRefund = tx.type === 'expense' && tx.amount < 0;
+            const amountColor = isInflow || isRefund ? 'var(--in)' : 'var(--ink)';
+            const noteLine = [isRefund ? 'Refund' : '', tx.comment?.trim() ? catName : '']
+              .filter(Boolean)
+              .join(' · ');
 
             return (
               <div
@@ -114,7 +122,7 @@ export function DayGroupedList({
                     {tx.comment?.trim() || catName || 'No description'}
                   </span>
                   <span className="w-full truncate text-[12px] font-medium text-ink-mute">
-                    {tx.comment?.trim() && catName ? catName : ' '}
+                    {noteLine || ' '}
                   </span>
                 </span>
 
@@ -152,7 +160,7 @@ export function DayGroupedList({
 
                 <span className="flex min-w-[110px] flex-col items-end">
                   <span className="text-[15.5px] font-extrabold tabular-nums" style={{ color: amountColor }}>
-                    {isInflow ? '+' : '−'}
+                    {moneyIn ? '+' : '−'}
                     {fmtCurrency(Math.abs(tx.amount), tx.currency)}
                   </span>
                   {showEurLine ? (

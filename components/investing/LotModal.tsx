@@ -6,9 +6,9 @@ import { Button, Field, Input, Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { addLotAction, deleteLotAction, updateLotAction } from '@/app/actions/investing';
 import { eur, niceDate } from '@/lib/investing/format';
-import type { Lot } from '@/lib/investing/calc';
+import { fifo, lotCost, sellProceeds, type Lot } from '@/lib/investing/calc';
 
-export type LotModalMode = 'buy' | 'open' | 'history';
+export type LotModalMode = 'buy' | 'sell' | 'open' | 'history';
 
 export function LotModal({
   budgetId,
@@ -18,6 +18,7 @@ export function LotModal({
   onClose,
   today,
   suggestedPrice,
+  cash,
 }: {
   budgetId: string;
   lots: Lot[];
@@ -27,6 +28,8 @@ export function LotModal({
   today: string;
   /** Latest market price, to pre-fill the buy form. */
   suggestedPrice: number | null;
+  /** Uninvested money at the broker, when an IB account exists. */
+  cash: number | null;
 }) {
   const router = useRouter();
   const [date, setDate] = useState(today);
@@ -40,7 +43,21 @@ export function LotModal({
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const hasOpen = lots.some((l) => l.type === 'open');
-  const total = (parseFloat(shares) || 0) * (parseFloat(price) || 0) + (parseFloat(fee) || 0);
+  const selling = mode === 'sell';
+  const gross = (parseFloat(shares) || 0) * (parseFloat(price) || 0);
+  const total = selling ? gross - (parseFloat(fee) || 0) : gross + (parseFloat(fee) || 0);
+  const position = fifo(lots);
+  // FIFO preview of the sale being typed, ignoring the entry being edited.
+  const draft: Lot = {
+    id: 'draft',
+    type: 'sell',
+    date,
+    shares: parseFloat(shares) || 0,
+    price: parseFloat(price) || 0,
+    fee: parseFloat(fee) || 0,
+  };
+  const preview = selling && draft.shares > 0 ? fifo([...lots.filter((l) => l.id !== editingId), draft]) : null;
+  const previewGain = preview && !preview.oversold ? preview.sales.get('draft')?.gain : undefined;
 
   async function submit() {
     setError(null);
@@ -55,7 +72,7 @@ export function LotModal({
     };
     const res = editingId
       ? await updateLotAction({ ...common, id: editingId })
-      : await addLotAction({ ...common, type: mode === 'open' ? 'open' : 'buy' });
+      : await addLotAction({ ...common, type: mode === 'open' || mode === 'sell' ? mode : 'buy' });
     setPending(false);
     if (!res.ok) return setError(res.error);
     if (editingId) {
@@ -67,7 +84,7 @@ export function LotModal({
       return;
     }
     setFlash(
-      (mode === 'open' ? 'Opening position saved: ' : 'Buy logged: ') +
+      (mode === 'open' ? 'Opening position saved: ' : selling ? 'Sale logged: ' : 'Buy logged: ') +
         shares +
         ' shares at ' +
         eur(parseFloat(price), 3) +
@@ -121,10 +138,11 @@ export function LotModal({
   );
 
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="WEBN position" description="Every buy adds to your position and your cost basis.">
+    <Modal open onOpenChange={(o) => !o && onClose()} title="WEBN position" description="Buys add to your position; sales use up your oldest shares first (FIFO).">
       <div className="flex flex-col gap-4">
         <div className="flex w-fit gap-1 rounded-full bg-white/60 p-1">
           {tab('buy', 'New buy')}
+          {tab('sell', 'Sell')}
           {tab('open', 'Existing position')}
           {tab('history', 'History')}
         </div>
@@ -138,10 +156,12 @@ export function LotModal({
                 ? hasOpen
                   ? 'An opening position is already saved. Remove it in History to replace it.'
                   : 'Enter what you already hold: total shares and your average buy price.'
+                : selling
+                ? `Log the sale as it appears in IB. You hold ${position.shares.toLocaleString('en-US', { maximumFractionDigits: 4 })} shares; the oldest are sold first.`
                 : 'Log the buy as it appears in IB: shares, price per share, and the commission.'}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={mode === 'open' ? 'As of' : 'Buy date'}>
+              <Field label={mode === 'open' ? 'As of' : selling ? 'Sale date' : 'Buy date'}>
                 {({ id }) => <Input id={id} type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />}
               </Field>
               <Field label="Shares">
@@ -161,13 +181,25 @@ export function LotModal({
               </Field>
             </div>
             <div className="flex items-center justify-between rounded-[16px] bg-white/60 px-3.5 py-3">
-              <span className="text-[12.5px] font-semibold text-ink-soft">Total cost</span>
+              <span className="text-[12.5px] font-semibold text-ink-soft">{selling ? 'You receive' : 'Total cost'}</span>
               <span className="text-[16px] font-extrabold tabular-nums">{eur(total)}</span>
             </div>
+            {previewGain !== undefined ? (
+              <div className="flex items-center justify-between px-3.5 text-[12.5px] font-semibold text-ink-soft">
+                <span>Realised gain (FIFO, after fees)</span>
+                <span className={cn('font-extrabold tabular-nums', previewGain >= 0 ? 'text-in' : 'text-out')}>{eur(previewGain)}</span>
+              </div>
+            ) : null}
+            {mode === 'buy' && cash !== null ? (
+              <div className="flex items-center justify-between px-3.5 text-[12.5px] font-semibold text-ink-soft">
+                <span>Cash at IB to invest</span>
+                <span className="font-extrabold tabular-nums">{eur(cash)}</span>
+              </div>
+            ) : null}
             {error ? <p className="rounded-[14px] bg-[rgba(242,112,143,.15)] px-3 py-2.5 text-[13px] font-bold text-out" role="alert">{error}</p> : null}
             {flash ? <p className="rounded-[14px] bg-[rgba(31,185,164,.15)] px-3 py-2.5 text-[13px] font-bold text-in">{flash}</p> : null}
             <Button onClick={submit} disabled={pending} className="!py-[13px]">
-              {pending ? 'Saving…' : editingId ? 'Save changes' : mode === 'open' ? 'Save opening position' : 'Log buy'}
+              {pending ? 'Saving…' : editingId ? 'Save changes' : mode === 'open' ? 'Save opening position' : selling ? 'Log sale' : 'Log buy'}
             </Button>
           </>
         ) : (
@@ -194,11 +226,12 @@ export function LotModal({
                           l.type === 'open' ? 'bg-[rgba(74,92,224,.15)] text-indigo-dark' : 'bg-white/80 text-ink-soft',
                         )}
                       >
-                        {l.type === 'open' ? 'Opening' : 'Buy'}
+                        {l.type === 'open' ? 'Opening' : l.type === 'sell' ? 'Sell' : 'Buy'}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[12px] font-semibold tabular-nums text-ink-mute">
-                      {l.shares} × {eur(l.price, 3)} = {eur(l.shares * l.price + l.fee)}
+                      {l.shares} × {eur(l.price, 3)} = {eur(l.type === 'sell' ? sellProceeds(l) : lotCost(l))}
+                      {l.type === 'sell' ? ` · gain ${eur(position.sales.get(l.id)?.gain ?? 0)}` : ''}
                     </div>
                   </div>
                   <div className="flex gap-1.5">

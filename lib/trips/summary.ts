@@ -78,11 +78,16 @@ export function tripSummaries(args: {
   const out: TripSummary[] = [];
   for (const [trip, txs] of groups) {
     const bySubMap = new Map<string, { amount: number; count: number }>();
-    let derivedFrom = txs[0]!.date;
-    let derivedTo = txs[0]!.date;
-    for (const t of txs) {
+    // A refund often lands weeks after the trip, so it doesn't count
+    // towards the guessed date range.
+    const dated = txs.filter((t) => t.amount > 0);
+    let derivedFrom = (dated[0] ?? txs[0]!).date;
+    let derivedTo = derivedFrom;
+    for (const t of dated) {
       if (t.date < derivedFrom) derivedFrom = t.date;
       if (t.date > derivedTo) derivedTo = t.date;
+    }
+    for (const t of txs) {
       const sub = (t.subcategory ?? '').trim() || 'Uncategorised';
       const entry = bySubMap.get(sub) ?? { amount: 0, count: 0 };
       entry.amount += txToEUR(t, fxRate);

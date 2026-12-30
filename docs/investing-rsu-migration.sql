@@ -11,7 +11,7 @@
 create table if not exists public.investment_lots (
   id         uuid primary key default gen_random_uuid(),
   budget_id  uuid not null references public.budgets(id) on delete cascade,
-  type       text not null check (type in ('buy', 'open')),
+  type       text not null check (type in ('buy', 'open', 'sell')),
   date       date not null,
   shares     numeric not null check (shares > 0),
   price      numeric not null check (price > 0),   -- EUR per share

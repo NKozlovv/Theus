@@ -37,6 +37,11 @@ interface ReviewRow {
   type: TxType;
   category: string;
   subcategory: string;
+  refund: boolean;
+  /** Transfer rows: the other account ('' = balance adjustment only). */
+  counterId: string;
+  /** Transfer rows across currencies: amount on the other account. */
+  counterAmount: string;
   /** null = follow the default (include unless it looks like a duplicate). */
   include: boolean | null;
 }
@@ -105,6 +110,9 @@ export function SparkasseImport({ context }: { context: ImportContext }) {
           type,
           category: useHint ? hint.category : '',
           subcategory: useHint ? hint.subcategory : '',
+          refund: false,
+          counterId: '',
+          counterAmount: '',
           include: null,
         };
       }),
@@ -137,6 +145,13 @@ export function SparkasseImport({ context }: { context: ImportContext }) {
   const delta = selected.reduce((s, r) => s + r.amount, 0);
   const missingDate = selected.some((r) => !r.date);
   const uncategorised = selected.filter((r) => r.type !== 'adjustment' && !r.category).length;
+  /** The other account of a transfer row, ignoring a pick that now equals the import account. */
+  const counterOf = (r: ReviewRow) =>
+    r.type === 'adjustment' && r.counterId !== accountId ? context.accounts.find((a) => a.id === r.counterId) : undefined;
+  const missingCounterAmount = selected.some((r) => {
+    const c = counterOf(r);
+    return c && c.currency !== currency && !(Number(r.counterAmount) > 0);
+  });
 
   function patch(id: number, p: Partial<ReviewRow>) {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p } : r)));
@@ -148,7 +163,7 @@ export function SparkasseImport({ context }: { context: ImportContext }) {
   }
 
   function submit() {
-    if (!account || selected.length === 0 || missingDate) return;
+    if (!account || selected.length === 0 || missingDate || missingCounterAmount) return;
     setError(null);
     startTransition(async () => {
       const res = await importSparkasseAction({
@@ -160,6 +175,9 @@ export function SparkasseImport({ context }: { context: ImportContext }) {
           category: r.category || null,
           subcategory: r.subcategory || null,
           comment: r.merchant.slice(0, 500),
+          refund: r.refund,
+          counterAccountId: counterOf(r)?.id ?? null,
+          counterAmount: Number(r.counterAmount) > 0 ? Number(r.counterAmount) : null,
         })),
       });
       if (!res.ok) {
@@ -305,6 +323,7 @@ export function SparkasseImport({ context }: { context: ImportContext }) {
                 included={isIncluded(r)}
                 duplicate={duplicates.has(r.id)}
                 currency={currency}
+                accountId={accountId}
                 context={context}
                 onChange={(p) => patch(r.id, p)}
               />
@@ -322,10 +341,12 @@ export function SparkasseImport({ context }: { context: ImportContext }) {
             <div className="ml-auto flex items-center gap-3">
               {missingDate ? (
                 <span className="text-[12.5px] font-semibold text-out">Some selected rows have no date.</span>
+              ) : missingCounterAmount ? (
+                <span className="text-[12.5px] font-semibold text-out">Enter the received amount on cross-currency transfers.</span>
               ) : uncategorised > 0 ? (
                 <span className="text-[12.5px] font-semibold text-ink-mute">{uncategorised} without a category</span>
               ) : null}
-              <Button onClick={submit} disabled={pending || selected.length === 0 || missingDate}>
+              <Button onClick={submit} disabled={pending || selected.length === 0 || missingDate || missingCounterAmount}>
                 {pending ? 'Importing…' : `Import ${selected.length} transaction${selected.length === 1 ? '' : 's'}`}
               </Button>
             </div>
@@ -341,6 +362,7 @@ function Row({
   included,
   duplicate,
   currency,
+  accountId,
   context,
   onChange,
 }: {
@@ -348,6 +370,7 @@ function Row({
   included: boolean;
   duplicate: boolean;
   currency: Currency;
+  accountId: string;
   context: ImportContext;
   onChange: (p: Partial<ReviewRow>) => void;
 }) {
@@ -358,9 +381,13 @@ function Row({
   const subs = context.subcategoriesByCategory[row.category] ?? [];
   const subOptions = row.subcategory && !subs.includes(row.subcategory) ? [row.subcategory, ...subs] : subs;
 
-  function setType(type: TxType) {
-    onChange({ type, category: '', subcategory: '' });
+  function setType(next: TxType | 'refund') {
+    const type: TxType = next === 'refund' ? 'expense' : next;
+    onChange({ type, refund: next === 'refund', category: '', subcategory: '', counterId: '', counterAmount: '' });
   }
+
+  const isTransfer = row.type === 'adjustment';
+  const counter = isTransfer && row.counterId !== accountId ? context.accounts.find((a) => a.id === row.counterId) : undefined;
 
   return (
     <div
@@ -405,39 +432,79 @@ function Row({
         {(row.amount > 0 ? '+' : '') + fmtCurrency(row.amount, currency)}
       </div>
       <div className="col-span-3 grid grid-cols-3 gap-2 lg:contents">
-        <Select value={row.type} onChange={(e) => setType(e.target.value as TxType)} aria-label="Type">
+        <Select
+          value={row.refund ? 'refund' : row.type}
+          onChange={(e) => setType(e.target.value as TxType | 'refund')}
+          aria-label="Type"
+        >
           <option value="expense">Expense</option>
+          {row.amount > 0 ? <option value="refund">Refund</option> : null}
           <option value="income">Income</option>
           <option value="adjustment">Transfer</option>
         </Select>
-        <Select
-          value={row.category}
-          onChange={(e) =>
-            onChange({ category: e.target.value, subcategory: context.mostUsedSubcategory[e.target.value] ?? '' })
-          }
-          disabled={row.type === 'adjustment'}
-          aria-label="Category"
-        >
-          <option value="">{row.type === 'adjustment' ? 'No category' : '— category —'}</option>
-          {catOptions.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={row.subcategory}
-          onChange={(e) => onChange({ subcategory: e.target.value })}
-          disabled={row.type === 'adjustment' || subOptions.length === 0}
-          aria-label="Subcategory"
-        >
-          <option value="">— sub —</option>
-          {subOptions.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </Select>
+        {isTransfer ? (
+          <>
+            <Select
+              value={counter?.id ?? ''}
+              onChange={(e) => onChange({ counterId: e.target.value, counterAmount: '' })}
+              aria-label={row.amount < 0 ? 'Transfer to account' : 'Transfer from account'}
+            >
+              <option value="">— {row.amount < 0 ? 'to' : 'from'} which account? —</option>
+              {context.accounts
+                .filter((a) => a.id !== accountId)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {row.amount < 0 ? 'To ' : 'From '}
+                    {a.name}
+                  </option>
+                ))}
+            </Select>
+            {counter && counter.currency !== currency ? (
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                value={row.counterAmount}
+                onChange={(e) => onChange({ counterAmount: e.target.value })}
+                placeholder={`Amount in ${counter.currency}`}
+                aria-label={`Amount in ${counter.currency}`}
+                className="w-full min-w-0 rounded-full border border-white/90 bg-white/[0.6] px-3 py-[7px] text-[12.5px] font-semibold text-ink focus:border-indigo focus:outline-none"
+              />
+            ) : (
+              <span />
+            )}
+          </>
+        ) : (
+          <>
+          <Select
+            value={row.category}
+            onChange={(e) =>
+              onChange({ category: e.target.value, subcategory: context.mostUsedSubcategory[e.target.value] ?? '' })
+            }
+            aria-label="Category"
+          >
+            <option value="">— category —</option>
+            {catOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={row.subcategory}
+            onChange={(e) => onChange({ subcategory: e.target.value })}
+            disabled={subOptions.length === 0}
+            aria-label="Subcategory"
+          >
+            <option value="">— sub —</option>
+            {subOptions.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </Select>
+          </>
+        )}
       </div>
     </div>
   );

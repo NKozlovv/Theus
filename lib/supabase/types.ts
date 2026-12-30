@@ -77,11 +77,11 @@ export interface TripDetails {
   created_at: string;
 }
 
-/** One buy of the tracked asset (WEBN). `open` = the pre-existing position, entered once at its average price. EUR throughout. */
+/** One buy or sale of the tracked asset (WEBN). `open` = the pre-existing position, entered once at its average price. EUR throughout. */
 export interface InvestmentLot {
   id: string;
   budget_id: string;
-  type: 'buy' | 'open';
+  type: 'buy' | 'open' | 'sell';
   date: string;
   shares: number;
   price: number;

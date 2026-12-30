@@ -53,14 +53,20 @@ export function TransactionForm({
 }) {
   const todayISO = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(defaults?.date ?? todayISO);
-  const [type, setType] = useState<TxType>(defaults?.type ?? 'expense');
+  // "Refund" is a UI-only kind: it's stored as a negative expense, so it
+  // nets off the category (and trip) it's booked against everywhere.
+  const defaultIsRefund = defaults?.type === 'expense' && (defaults?.amount ?? 0) < 0;
+  const [kind, setKind] = useState<TxType | 'refund'>(defaultIsRefund ? 'refund' : (defaults?.type ?? 'expense'));
+  const type: TxType = kind === 'refund' ? 'expense' : kind;
   const [accountId, setAccountId] = useState<string>(
     defaults?.account_id ?? pickDefaultAccount(accounts)?.id ?? '',
   );
   const [category, setCategory] = useState<string>(defaults?.category ?? '');
   const [subcategory, setSubcategory] = useState<string>(defaults?.subcategory ?? '');
   const [trip, setTrip] = useState<string>(defaults?.trip ?? '');
-  const [amount, setAmount] = useState<string>(defaults?.amount?.toString() ?? '');
+  const [amount, setAmount] = useState<string>(
+    (defaultIsRefund ? Math.abs(defaults?.amount ?? 0) : defaults?.amount)?.toString() ?? '',
+  );
   const [comment, setComment] = useState<string>(defaults?.comment ?? '');
   const [toAccountId, setToAccountId] = useState('');
   const [rate, setRate] = useState('');
@@ -77,10 +83,12 @@ export function TransactionForm({
   const crossCurrency = isTransfer && !!account && account.currency !== toAccount?.currency;
   const cats = type === 'income' ? incomeCats : type === 'expense' ? expenseCats : [];
 
-  function handleTypeChange(next: TxType) {
-    setType(next);
+  function handleTypeChange(next: TxType | 'refund') {
+    setKind(next);
     // Expense and income categories are different lists, and adjustments
     // have none — a stale pick from the previous type would be invalid.
+    // Expense ↔ refund share a list, so the pick survives that switch.
+    if ((next === 'refund' ? 'expense' : next) === type) return;
     setCategory('');
     setSubcategory('');
     setTrip('');
@@ -109,13 +117,16 @@ export function TransactionForm({
       setError('Pick an account.');
       return;
     }
-    // Expense/income amounts are always stored as a positive magnitude —
-    // direction comes from `type`, not the sign of `amount` (signedAmount()
-    // in lib/money.ts negates expenses and would double-flip a negative
-    // entry here, silently crediting the account instead of debiting it).
-    // Adjustments are the one type that encodes direction in the sign
-    // itself, so leave those as typed.
-    const parsedAmount = type === 'adjustment' ? rawAmount : Math.abs(rawAmount);
+    // Expense/income amounts are stored as a positive magnitude — direction
+    // comes from `type` (signedAmount() in lib/money.ts), so a stray typed
+    // minus can't silently flip it. The exception is a refund: a negative
+    // expense. Adjustments encode direction in the sign, so stay as typed.
+    const parsedAmount =
+      kind === 'adjustment' ? rawAmount : kind === 'refund' ? -Math.abs(rawAmount) : Math.abs(rawAmount);
+    if (kind === 'refund' && !category) {
+      setError('Pick the category this refund comes off.');
+      return;
+    }
     if (isTransfer && onTransfer) {
       const rateNum = Number(rate);
       if (crossCurrency && !(rateNum > 0)) {
@@ -170,8 +181,9 @@ export function TransactionForm({
         </Field>
         <Field label="Type">
           {({ id }) => (
-            <Select id={id} value={type} onChange={(e) => handleTypeChange(e.target.value as TxType)}>
+            <Select id={id} value={kind} onChange={(e) => handleTypeChange(e.target.value as TxType | 'refund')}>
               <option value="expense">Expense</option>
+              <option value="refund">Refund</option>
               <option value="income">Income</option>
               <option value="adjustment">Adjustment</option>
             </Select>
@@ -230,6 +242,12 @@ export function TransactionForm({
             </Field>
           ) : null}
         </>
+      ) : null}
+
+      {kind === 'refund' ? (
+        <p className="text-[12.5px] font-semibold text-ink-soft">
+          Pick the category (and trip) you originally paid under — the refund is subtracted from it.
+        </p>
       ) : null}
 
       {isAdjustment ? null : (

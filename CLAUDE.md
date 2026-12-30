@@ -465,6 +465,20 @@ formula-leading text (`safeText()` in `components/trends/ExportButton.tsx`).
 
 ---
 
+### 8k. Refunds and sales (2026-12-23)
+
+A **refund** is an `expense` with a **negative amount** in the category (and
+trip) it was paid under — no separate type, so every total nets it off
+automatically. Never `Math.abs` a stored expense amount, and take a row's
++/− from `signedAmount()`, not from its `type` (a transfer's receiving leg is
+a positive adjustment).
+
+Investing lots can be `sell` (run `docs/investing-sells-migration.sql`); cost
+basis is FIFO (`lib/investing/calc.ts`). "Cash at IB" = balance of the EUR
+account named IB − net cash spent on lots.
+
+---
+
 ## 9. Code architecture
 
 ```
