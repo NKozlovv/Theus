@@ -3,6 +3,7 @@ import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
 import { listPortfolioRows } from '@/lib/data/portfolio';
 import { openAccounts } from '@/lib/accounts/closed';
+import { projectedBalance } from '@/lib/forecast/projection';
 import { BalancePanel } from '@/components/dashboard/BalancePanel';
 import { SavingsRatePanel, type SavingsRateMonth } from '@/components/dashboard/SavingsRatePanel';
 import { CashFlowPanel } from '@/components/dashboard/CashFlowPanel';
@@ -79,7 +80,13 @@ export default async function DashboardPage() {
   const target = projectionTarget(year, month);
   const outlook = isPast
     ? { label: `Balance 1 Jan ${year}`, balance: baselineBalance }
-    : { label: `Projected 31 Dec ${target.year}`, balance: lastActualBalance + avg.avgNet * target.monthsAhead };
+    : {
+        label: `Projected 31 Dec ${target.year}`,
+        balance: projectedBalance({
+          balanceNow: balanceEUR, avgNet: avg.avgNet, monthsAhead: target.monthsAhead,
+          transactions: allTx, fxRate, year, month,
+        }),
+      };
 
   const savingsRateMonths: SavingsRateMonth[] = yearBuckets
     .filter((b) => !b.projected && b.income > 0)

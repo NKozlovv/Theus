@@ -3,7 +3,7 @@ import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
 import { accountBalanceEURAt, burnRatesEUR, rollingAverages, totalBalanceEUR } from '@/lib/balance';
 import { listPortfolioRows } from '@/lib/data/portfolio';
-import { projectionSeries } from '@/lib/forecast/projection';
+import { projectedBalance, projectionSeries } from '@/lib/forecast/projection';
 import { getViewPeriod } from '@/lib/data/viewYear';
 import { projectionTarget } from '@/lib/viewPeriod';
 import { dateToISO, monthName } from '@/lib/date';
@@ -54,6 +54,13 @@ export default async function ForecastPage() {
   const target = projectionTarget(year, month);
   const monthsAhead = isPast ? 0 : target.monthsAhead;
 
+  const eoyBalance = isPast
+    ? lastActualBalance
+    : projectedBalance({
+        balanceNow, avgNet: avg.avgNet, monthsAhead,
+        transactions, fxRate: budget.fx_rate, year, month,
+      });
+
   const points = projectionSeries({
     accounts,
     transactions: balanceTx,
@@ -62,10 +69,9 @@ export default async function ForecastPage() {
     month,
     pastMonths: 12,
     forwardMonths: monthsAhead,
-    avgNet: avg.avgNet,
+    // The projected line runs from the last month-end to the year-end figure.
+    avgNet: monthsAhead ? (eoyBalance - lastActualBalance) / monthsAhead : 0,
   });
-
-  const eoyBalance = lastActualBalance + avg.avgNet * monthsAhead;
 
   const expenseBurn = burnRatesEUR({
     transactions,

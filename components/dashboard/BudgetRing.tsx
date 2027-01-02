@@ -26,7 +26,7 @@ export function BudgetRing({
   /** 12-month average savings rate, 0–1 (same figure the Savings rate panel labels "Avg"). */
   avgSavingsRate: number;
   monthLabel: string;
-  /** The figures cover a full year, which would only be compared with itself. */
+  /** The figures cover a full year, so there is no average to colour it against. */
   wholeYear?: boolean;
 }) {
   const ratio = income > 0 ? spent / income : 0;
@@ -47,11 +47,7 @@ export function BudgetRing({
 
   const caption = over
     ? `Over income by ${Math.round((ratio - 1) * 100)}%`
-    : wholeYear
-      ? `${Math.round(curRatePct)}% saved`
-    : curRatePct >= avgRatePct
-      ? `Above your ${Math.round(avgRatePct)}% average`
-      : `Below your ${Math.round(avgRatePct)}% average`;
+    : `${100 - Math.round(ratio * 100)}% saved`;
 
   return (
     <div className="glass-inner flex flex-col gap-3 p-4 transition-colors duration-[160ms] hover:!bg-white/[0.85]">

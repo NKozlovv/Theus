@@ -1,4 +1,4 @@
-import { accountBalanceEURAt } from '@/lib/balance';
+import { accountBalanceEURAt, monthTotalsEUR } from '@/lib/balance';
 import { dateToISO, monthName } from '@/lib/date';
 import type { Account, Transaction } from '@/lib/supabase/types';
 
@@ -75,6 +75,35 @@ export function projectionSeries(args: {
     });
   }
   return out;
+}
+
+/**
+ * The balance to expect on 31 December: what there is today, shares at today's
+ * price included, plus the savings still to come. The months after `month`
+ * aren't complete, but whatever is already entered for them is in today's
+ * balance, so it comes off the expected amount instead of counting twice.
+ * Never below today's balance while the average is positive (or above it
+ * while negative).
+ */
+export function projectedBalance(args: {
+  balanceNow: number;
+  avgNet: number;
+  monthsAhead: number;
+  transactions: Transaction[];
+  fxRate: number;
+  year: number;
+  /** 0-indexed last completed month. */
+  month: number;
+}): number {
+  const { balanceNow, avgNet, monthsAhead, transactions, fxRate, year, month } = args;
+  let entered = 0;
+  for (let i = 1; i <= monthsAhead; i++) {
+    const m = month + i;
+    entered += monthTotalsEUR({ transactions, year: year + Math.floor(m / 12), month: m % 12, fxRate }).net;
+  }
+  const expected = avgNet * monthsAhead;
+  const toCome = expected >= 0 ? Math.max(0, expected - entered) : Math.min(0, expected - entered);
+  return balanceNow + toCome;
 }
 
 /**
