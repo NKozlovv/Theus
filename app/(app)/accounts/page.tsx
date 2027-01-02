@@ -1,6 +1,8 @@
 import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
+import { listPortfolioRows } from '@/lib/data/portfolio';
+import { findBrokerAccount } from '@/lib/investing/broker';
 import { accountsSummary } from '@/lib/accounts/summary';
 import { AccountsHero } from '@/components/accounts/AccountsHero';
 import { AccountsGrid } from '@/components/accounts/AccountsGrid';
@@ -35,12 +37,14 @@ export default async function AccountsPage() {
     );
   }
 
+  const portfolio = await listPortfolioRows(budget.id, accounts);
+
   const now = new Date();
   // Biggest EUR contribution first — matches the "share of net worth" bar's
   // own order, so the list and the bar always agree on rank.
   const summaries = accountsSummary({
     accounts,
-    transactions,
+    transactions: [...transactions, ...portfolio],
     fxRate: budget.fx_rate,
     now,
     count: 6,
@@ -96,6 +100,10 @@ export default async function AccountsPage() {
       eur: simpleEur(s),
       pct: positivesTotal > 0 ? (simpleEur(s) / positivesTotal) * 100 : 0,
     }));
+
+  // Say so where a balance is more than the cash on the account.
+  const broker = portfolio.length > 0 ? findBrokerAccount(accounts) : undefined;
+  if (broker) shareLabels[broker.id] += ' · shares at market price';
 
   // The donut/legend fold anything under 4% into one "Other" slice so a
   // budget with a dozen small accounts doesn't end in a fan of illegible

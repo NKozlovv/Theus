@@ -63,6 +63,15 @@ export interface TripFigure {
   perPersonDay: number;
 }
 
+export interface Purchase {
+  amount: number;
+  label: string;
+  /** 0-indexed month of the payment (the first one, when it recurs). */
+  month: number;
+  /** Payments folded into this entry: 1 unless it recurs. */
+  times: number;
+}
+
 export interface NetWorthFigures {
   start: number;
   end: number;
@@ -102,7 +111,8 @@ export interface WrappedStats {
     bestMonth: MonthFigure | null;
     priciestMonth: MonthFigure | null;
     quietestMonth: MonthFigure | null;
-    biggest: { amount: number; label: string; month: number } | null;
+    /** Top five, biggest first. */
+    biggest: Purchase[];
     topCategory: { name: string; count: number } | null;
     refunds: number;
   };
@@ -190,9 +200,6 @@ export function wrappedStats(args: {
 
   const best = [...active].sort((a, b) => b.net - a.net)[0] ?? null;
   const bySpend = [...active].sort((a, b) => b.expense - a.expense);
-  const biggestTx = mergeSplits(ofYear)
-    .filter((t) => t.type === 'expense' && t.amount > 0)
-    .sort((a, b) => txToEUR(b, fxRate) - txToEUR(a, fxRate))[0];
   const topCount = [...countByCategory].sort((a, b) => b[1] - a[1])[0];
 
   return {
@@ -216,19 +223,56 @@ export function wrappedStats(args: {
       bestMonth: best,
       priciestMonth: bySpend[0] ?? null,
       quietestMonth: bySpend[bySpend.length - 1] ?? null,
-      biggest: biggestTx
-        ? {
-            amount: txToEUR(biggestTx, fxRate),
-            label: (biggestTx.comment ?? '').trim() || categoryDisplayName(biggestTx.category),
-            month: Number(biggestTx.date.slice(5, 7)) - 1,
-          }
-        : null,
+      biggest: biggestPurchases(ofYear, fxRate, 5),
       topCategory: topCount ? { name: topCount[0], count: topCount[1] } : null,
       refunds,
     },
     netWorth: netWorth({ ...args, accounts, saved }),
     previous: previousYear(transactions, fxRate, year),
   };
+}
+
+/**
+ * The year's biggest purchases. Rent isn't one. Insurance and the like — the same amount in the same
+ * category in three or more months — takes one place rather than filling the list.
+ */
+const RENT = /\b(rent|miete)\b/i;
+
+function isRent(t: Transaction): boolean {
+  if (RENT.test(t.category ?? '') || RENT.test(t.subcategory ?? '')) return true;
+  // "Rent a car" on a trip is a purchase; a rent payment noted as such is not.
+  return !isTravelCategory(t.category) && RENT.test(t.comment ?? '');
+}
+
+function biggestPurchases(ofYear: Transaction[], fxRate: number, count: number): Purchase[] {
+  const paid = mergeSplits(ofYear)
+    .filter((t) => t.type === 'expense' && t.amount > 0 && !isRent(t))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const key = (t: Transaction) =>
+    [categoryDisplayName(t.category), t.subcategory ?? '', t.currency, t.amount.toFixed(2)].join('|');
+  const monthsByKey = new Map<string, Set<string>>();
+  for (const t of paid) {
+    const months = monthsByKey.get(key(t)) ?? new Set<string>();
+    monthsByKey.set(key(t), months.add(t.date.slice(0, 7)));
+  }
+
+  const entries = new Map<string, Purchase>();
+  for (const t of paid) {
+    const recurring = monthsByKey.get(key(t))!.size >= 3;
+    const id = recurring ? key(t) : t.id;
+    const entry = entries.get(id);
+    if (entry) {
+      entry.times += 1;
+      continue;
+    }
+    entries.set(id, {
+      amount: txToEUR(t, fxRate),
+      label: (t.comment ?? '').trim() || categoryDisplayName(t.category),
+      month: Number(t.date.slice(5, 7)) - 1,
+      times: 1,
+    });
+  }
+  return [...entries.values()].sort((a, b) => b.amount - a.amount).slice(0, count);
 }
 
 function netWorth(args: {

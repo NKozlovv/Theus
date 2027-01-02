@@ -4,6 +4,7 @@ import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listAccounts } from '@/lib/data/accounts';
 import { listCategories, listSubcategoriesForBudget } from '@/lib/data/categories';
 import { listTransactions } from '@/lib/data/transactions';
+import { listPortfolioRows } from '@/lib/data/portfolio';
 import { accountBalanceNativeAt } from '@/lib/balance';
 import { signedAmount } from '@/lib/money';
 import { dateToISO } from '@/lib/date';
@@ -50,6 +51,8 @@ export default async function ImportPage() {
     }
   }
 
+  const balanceTx = [...transactions, ...(await listPortfolioRows(budget.id, accounts))];
+
   const context: ImportContext = {
     accounts: accounts.map((a) => ({
       id: a.id,
@@ -59,7 +62,7 @@ export default async function ImportPage() {
         accountId: a.id,
         date: today,
         openingBalance: a.opening_balance,
-        transactions,
+        transactions: balanceTx,
       }),
     })),
     expenseCategories: categories.filter((c) => c.kind === 'expense').map((c) => c.name),

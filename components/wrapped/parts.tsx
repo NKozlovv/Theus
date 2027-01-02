@@ -156,25 +156,28 @@ export function Stat({
   value,
   note,
   dark = false,
+  compact = false,
   d,
 }: {
   label: string;
   value: ReactNode;
   note: ReactNode;
   dark?: boolean;
+  /** Shorter tile, for slides that stack three rows. */
+  compact?: boolean;
   d: number;
 }) {
   const soft = dark ? '#c9cfe6' : SOFT;
   return (
     <div
       className="wr-an wr-pop"
-      style={delayed(d, { ...(dark ? DARK_GLASS : GLASS), borderRadius: 24, padding: '22px 24px', minWidth: 0 })}
+      style={delayed(d, { ...(dark ? DARK_GLASS : GLASS), borderRadius: 24, padding: compact ? '16px 22px' : '22px 24px', minWidth: 0 })}
     >
       <div style={{ fontSize: 14, fontWeight: 700, color: soft }}>{label}</div>
-      <div className="truncate tabular-nums" style={{ marginTop: 8, fontSize: 36, fontWeight: 800, letterSpacing: '-0.02em' }}>
+      <div className="truncate tabular-nums" style={{ marginTop: compact ? 2 : 8, fontSize: compact ? 30 : 36, fontWeight: 800, letterSpacing: '-0.02em' }}>
         {value}
       </div>
-      <div className="truncate" style={{ marginTop: 6, fontSize: 14, color: soft }}>
+      <div className="truncate" style={{ marginTop: compact ? 0 : 6, fontSize: 14, color: soft }}>
         {note}
       </div>
     </div>

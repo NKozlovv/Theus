@@ -76,7 +76,31 @@ describe('wrappedStats', () => {
     expect(s.records.refunds).toBe(100);
     expect(s.records.bestMonth?.month).toBe(0);
     expect(s.records.priciestMonth?.month).toBe(1);
-    expect(s.records.biggest).toMatchObject({ amount: 2500 });
+    expect(s.records.biggest.map((p) => p.amount)).toEqual([2500, 200, 50]);
+  });
+
+  it('lists five purchases, a recurring payment taking one place', () => {
+    const rent = [1, 2, 3, 4].map((m) => tx(`2026-0${m}-01`, 'expense', 900, { category: 'Housing' }));
+    const once = [800, 700, 600, 500, 400].map((a, i) => tx(`2026-05-0${i + 1}`, 'expense', a));
+    const { biggest } = wrappedStats({ ...base, year: 2026, transactions: [...rent, ...once] }).records;
+    expect(biggest.map((p) => [p.amount, p.times])).toEqual([
+      [900, 4],
+      [800, 1],
+      [700, 1],
+      [600, 1],
+      [500, 1],
+    ]);
+  });
+
+  it('leaves rent out of the purchases', () => {
+    const list = [
+      tx('2026-01-01', 'expense', 900, { category: 'Housing', subcategory: 'Rent' }),
+      tx('2026-02-01', 'expense', 950, { category: 'Housing', comment: 'Miete Februar' }),
+      tx('2026-03-01', 'expense', 300, { category: 'Travel', comment: 'Rent a car' }),
+      tx('2026-04-01', 'expense', 100, { category: 'Fun', comment: 'Car rental' }),
+    ];
+    const { biggest } = wrappedStats({ ...base, year: 2026, transactions: list }).records;
+    expect(biggest.map((p) => p.amount)).toEqual([300, 100]);
   });
 
   it('counts a trip with what was paid for it the year before', () => {

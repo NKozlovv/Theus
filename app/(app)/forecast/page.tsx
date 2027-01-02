@@ -2,6 +2,7 @@ import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
 import { accountBalanceEURAt, burnRatesEUR, rollingAverages, totalBalanceEUR } from '@/lib/balance';
+import { listPortfolioRows } from '@/lib/data/portfolio';
 import { projectionSeries } from '@/lib/forecast/projection';
 import { getViewPeriod } from '@/lib/data/viewYear';
 import { projectionTarget } from '@/lib/viewPeriod';
@@ -20,6 +21,9 @@ export default async function ForecastPage() {
     listTransactions({ budgetId: budget.id }),
   ]);
 
+  // Balances include the portfolio at market value; averages ignore these rows.
+  const balanceTx = [...transactions, ...(await listPortfolioRows(budget.id, accounts))];
+
   const now = new Date();
   // "Average monthly net" / the EOY projection are anchored to the working
   // month (last completed calendar month, CLAUDE.md §8f) — the same basis
@@ -37,12 +41,12 @@ export default async function ForecastPage() {
 
   // Real-time balance, for the one KPI that's a snapshot rather than a
   // monthly summary — §8f's account-balance exception.
-  const balanceNow = totalBalanceEUR({ accounts, transactions, fxRate: budget.fx_rate });
+  const balanceNow = totalBalanceEUR({ accounts, transactions: balanceTx, fxRate: budget.fx_rate });
 
   function eomBalanceEUR(y: number, m: number): number {
     const eom = new Date(y, m + 1, 0);
     return accounts.reduce(
-      (s, a) => s + accountBalanceEURAt({ account: a, date: dateToISO(eom), transactions, fxRate: budget.fx_rate }),
+      (s, a) => s + accountBalanceEURAt({ account: a, date: dateToISO(eom), transactions: balanceTx, fxRate: budget.fx_rate }),
       0,
     );
   }
@@ -52,7 +56,7 @@ export default async function ForecastPage() {
 
   const points = projectionSeries({
     accounts,
-    transactions,
+    transactions: balanceTx,
     fxRate: budget.fx_rate,
     year,
     month,

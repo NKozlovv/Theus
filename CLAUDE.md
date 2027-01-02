@@ -203,6 +203,10 @@ Active at the new app's `/`. Routes under `app/(app)/`:
   log; unlike the rest of this section it was built directly against
   v4 (`components/trips/*`, `lib/trips/*`), not ported from Sterling.
 
+- Balances everywhere include the portfolio at market value: append
+  `listPortfolioRows()` (`lib/data/portfolio.ts`) to the transactions used for
+  balance maths. The Investing page and `/wrapped` value lots themselves, so
+  they must get raw transactions.
 - `/wrapped` — year-end story (added 2027-01). Outside the `(app)` group (full
   screen, no nav). A year opens once it is over and its December has an income
   or expense entry; Overview shows the locked / ready card. Figures:

@@ -340,19 +340,52 @@ function records(s: WrappedStats): Slide {
       </>
     ),
     body: (
-      <Grid columns={3}>
-        <Stat d={1} label="Best saving month" value={month(r.bestMonth?.month)} note={r.bestMonth ? `${eur(r.bestMonth.net)} kept` : ''} />
-        <Stat d={1.22} label="Priciest month" value={month(r.priciestMonth?.month)} note={r.priciestMonth ? `${eur(r.priciestMonth.expense)} spent` : ''} />
-        <Stat d={1.44} label="Quietest month" value={month(r.quietestMonth?.month)} note={r.quietestMonth ? `${eur(r.quietestMonth.expense)} spent` : ''} />
-        <Stat d={1.66} label="Biggest single purchase" value={r.biggest ? eur(r.biggest.amount) : '—'} note={r.biggest ? `${r.biggest.label}, ${monthName(r.biggest.month)}` : ''} />
-        <Stat
-          d={1.88}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.05fr) minmax(0,1fr)', gap: 18 }}>
+        <div className="wr-an wr-rise flex flex-col" style={delayed(0.9, { ...GLASS, borderRadius: 28, padding: '18px 26px 8px' })}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: SOFT }}>
+            {r.biggest.length > 1 ? 'Biggest single purchases' : 'Biggest single purchase'}
+          </div>
+          {r.biggest.map((p, i) => (
+            <div
+              key={i}
+              className="wr-an wr-slide flex items-center"
+              style={delayed(1.2 + i * 0.16, { flex: 1, minHeight: 62, gap: 16, borderBottom: i < r.biggest.length - 1 ? '1px solid rgba(21,26,45,0.14)' : undefined })}
+            >
+              <span
+                className="flex shrink-0 items-center justify-center rounded-full"
+                style={{ width: 34, height: 34, fontSize: 15, fontWeight: 800, background: i === 0 ? INK : 'rgba(21,26,45,0.08)', color: i === 0 ? '#ffffff' : INK }}
+              >
+                {i + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" style={{ fontSize: 18, fontWeight: 700 }}>
+                  {p.label}
+                </span>
+                <span className="block" style={{ fontSize: 14, color: SOFT }}>
+                  {p.times > 1 ? `Recurring, ${p.times} times` : monthName(p.month)}
+                </span>
+              </span>
+              <span className="tabular-nums" style={{ fontSize: 24, fontWeight: 800 }}>
+                {eur(p.amount)}
+              </span>
+            </div>
+          ))}
+        </div>
+        <Grid columns={2}>
+        <Stat compact d={1} label="Best saving month" value={month(r.bestMonth?.month)} note={r.bestMonth ? `${eur(r.bestMonth.net)} kept` : ''} />
+        <Stat compact d={1.22} label="Priciest month" value={month(r.priciestMonth?.month)} note={r.priciestMonth ? `${eur(r.priciestMonth.expense)} spent` : ''} />
+        <Stat compact d={1.44} label="Quietest month" value={month(r.quietestMonth?.month)} note={r.quietestMonth ? `${eur(r.quietestMonth.expense)} spent` : ''} />
+        <Stat compact
+          d={1.66}
           label="Most visited category"
           value={r.topCategory?.name ?? '—'}
           note={r.topCategory ? `${r.topCategory.count} entries, about ${Math.max(1, Math.round(r.topCategory.count / (s.monthCount * 4.35)))} a week` : ''}
         />
-        <Stat d={2.1} label="Money that came back" value={eur(r.refunds)} note="Refunds across the year" />
-      </Grid>
+        <div style={{ gridColumn: 'span 2', display: 'grid' }}>
+          <Stat compact d={1.88} label="Money that came back" value={eur(r.refunds)} note="Refunds across the year" />
+        </div>
+        </Grid>
+      </div>
     ),
   };
 }

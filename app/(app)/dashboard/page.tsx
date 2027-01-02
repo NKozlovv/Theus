@@ -1,6 +1,7 @@
 import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
+import { listPortfolioRows } from '@/lib/data/portfolio';
 import { BalancePanel } from '@/components/dashboard/BalancePanel';
 import { SavingsRatePanel, type SavingsRateMonth } from '@/components/dashboard/SavingsRatePanel';
 import { CashFlowPanel } from '@/components/dashboard/CashFlowPanel';
@@ -35,6 +36,9 @@ export default async function DashboardPage() {
     listTransactions({ budgetId: budget.id }),
   ]);
 
+  // Balances include the portfolio at market value; income and spending ignore these rows.
+  const balanceTx = [...allTx, ...(await listPortfolioRows(budget.id, accounts))];
+
   const now = new Date();
   const fxRate = budget.fx_rate;
 
@@ -49,10 +53,10 @@ export default async function DashboardPage() {
 
   function eomBalanceEUR(y: number, m: number): number {
     const date = eomDateStr(y, m);
-    return accounts.reduce((s, a) => s + accountBalanceEURAt({ account: a, date, transactions: allTx, fxRate }), 0);
+    return accounts.reduce((s, a) => s + accountBalanceEURAt({ account: a, date, transactions: balanceTx, fxRate }), 0);
   }
   const lastActualBalance = eomBalanceEUR(year, month);
-  const balanceEUR = isPast ? lastActualBalance : totalBalanceEUR({ accounts, transactions: allTx, fxRate });
+  const balanceEUR = isPast ? lastActualBalance : totalBalanceEUR({ accounts, transactions: balanceTx, fxRate });
 
   const ytd = ytdAverages({ transactions: allTx, year, endMonth: month, fxRate });
   // "Typical" figures come from the last 12 months, so they carry on over New Year.
@@ -93,12 +97,12 @@ export default async function DashboardPage() {
   const accountFaces: AccountFaceData[] = [...accounts]
     .map((a) => ({
       account: a,
-      eur: accountBalanceEURAt({ account: a, date: today, transactions: allTx, fxRate }),
+      eur: accountBalanceEURAt({ account: a, date: today, transactions: balanceTx, fxRate }),
       native: accountBalanceNativeAt({
         accountId: a.id,
         date: today,
         openingBalance: a.opening_balance,
-        transactions: allTx,
+        transactions: balanceTx,
       }),
     }))
     .sort((a, b) => b.eur - a.eur)
