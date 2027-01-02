@@ -203,6 +203,9 @@ Active at the new app's `/`. Routes under `app/(app)/`:
   log; unlike the rest of this section it was built directly against
   v4 (`components/trips/*`, `lib/trips/*`), not ported from Sterling.
 
+- Accounts are **closed**, not deleted (`closed_on`,
+  `docs/accounts-close-migration.sql`): history and totals keep them, lists and
+  pickers use `openAccounts()` (`lib/accounts/closed.ts`).
 - Balances everywhere include the portfolio at market value: append
   `listPortfolioRows()` (`lib/data/portfolio.ts`) to the transactions used for
   balance maths. The Investing page and `/wrapped` value lots themselves, so

@@ -2,6 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
+import { createTransferAction } from '@/app/actions/transactions';
+import { listTransactions } from '@/lib/data/transactions';
+import { accountBalanceNativeAt } from '@/lib/balance';
+import { todayInBerlin } from '@/lib/today';
 import { MAX_LABEL, isCurrency, isMoney, isShortText, isUuid } from '@/lib/validation';
 import type { Currency } from '@/lib/supabase/types';
 
@@ -98,6 +102,105 @@ export async function updateAccountAction(
 
     const supabase = await createClient();
     const { error } = await supabase.from('accounts').update(clean.value).eq('id', id);
+    if (error) return { ok: false, error: error.message };
+    bumpPaths();
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unexpected error' };
+  }
+}
+
+const CLOSING_NOT_SET_UP =
+  'Closing isn’t set up in the database yet — run docs/accounts-close-migration.sql in Supabase.';
+
+/**
+ * Hides an account without touching its history. With `moveToId`, its balance
+ * is first moved there (or, if negative, covered from there) as a transfer
+ * dated today; without, it keeps whatever it holds.
+ */
+export async function closeAccountAction(
+  id: string,
+  choice: { moveToId: string | null; otherAmount: number | null },
+): Promise<ActionResult> {
+  try {
+    const moveToId = choice?.moveToId ?? null;
+    const otherAmount = choice?.otherAmount ?? null;
+    if (!isUuid(id) || (moveToId !== null && (!isUuid(moveToId) || moveToId === id))) {
+      return { ok: false, error: 'Invalid account.' };
+    }
+    if (otherAmount !== null && !(isMoney(otherAmount) && otherAmount > 0)) {
+      return { ok: false, error: 'Invalid amount.' };
+    }
+    const supabase = await createClient();
+    const { data: account, error: accErr } = await supabase.from('accounts').select('*').eq('id', id).maybeSingle();
+    if (accErr || !account) return { ok: false, error: 'Account not found.' };
+    // Checked before any money moves.
+    if (!('closed_on' in account)) return { ok: false, error: CLOSING_NOT_SET_UP };
+    if (account.closed_on) return { ok: false, error: 'This account is already closed.' };
+
+    let balance = 0;
+    let target: { id: string; currency: Currency } | null = null;
+    if (moveToId) {
+      const { data } = await supabase
+        .from('accounts')
+        .select('id, currency, closed_on')
+        .eq('id', moveToId)
+        .eq('budget_id', account.budget_id as string)
+        .maybeSingle();
+      if (!data || data.closed_on) return { ok: false, error: 'Pick an open account.' };
+      target = data as { id: string; currency: Currency };
+      const transactions = await listTransactions({ budgetId: account.budget_id as string, accountId: id });
+      balance =
+        Math.round(
+          accountBalanceNativeAt({
+            accountId: id,
+            date: '9999-12-31',
+            openingBalance: Number(account.opening_balance),
+            transactions,
+          }) * 100,
+        ) / 100;
+      if (balance !== 0 && target.currency !== account.currency && otherAmount === null) {
+        return { ok: false, error: 'Enter the amount in the other account’s currency.' };
+      }
+    }
+
+    const today = todayInBerlin();
+    const { error } = await supabase.from('accounts').update({ closed_on: today }).eq('id', id);
+    if (error) return { ok: false, error: error.message };
+
+    if (target && balance !== 0) {
+      const own = Math.abs(balance);
+      const other = target.currency === account.currency ? own : otherAmount!;
+      // A positive balance leaves this account; a negative one is paid in from the other.
+      const [from, to, amount, received] =
+        balance > 0 ? [id, target.id, own, other] : [target.id, id, other, own];
+      const res = await createTransferAction({
+        budget_id: account.budget_id as string,
+        date: today,
+        from_account_id: from,
+        to_account_id: to,
+        amount,
+        rate: received / amount,
+        fee: null,
+        comment: `Closing ${account.name as string}`,
+      });
+      if (!res.ok) {
+        await supabase.from('accounts').update({ closed_on: null }).eq('id', id);
+        return res;
+      }
+    }
+    bumpPaths();
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unexpected error' };
+  }
+}
+
+export async function reopenAccountAction(id: string): Promise<ActionResult> {
+  try {
+    if (!isUuid(id)) return { ok: false, error: 'Invalid account.' };
+    const supabase = await createClient();
+    const { error } = await supabase.from('accounts').update({ closed_on: null }).eq('id', id);
     if (error) return { ok: false, error: error.message };
     bumpPaths();
     return { ok: true, data: undefined };

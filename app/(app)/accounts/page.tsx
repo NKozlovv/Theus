@@ -4,6 +4,8 @@ import { listTransactions } from '@/lib/data/transactions';
 import { listPortfolioRows } from '@/lib/data/portfolio';
 import { findBrokerAccount } from '@/lib/investing/broker';
 import { accountsSummary } from '@/lib/accounts/summary';
+import { accountBalanceNativeAt } from '@/lib/balance';
+import { ClosedAccounts } from '@/components/accounts/ClosedAccounts';
 import { AccountsHero } from '@/components/accounts/AccountsHero';
 import { AccountsGrid } from '@/components/accounts/AccountsGrid';
 import { AddAccountButton } from '@/components/accounts/AddAccountButton';
@@ -42,7 +44,7 @@ export default async function AccountsPage() {
   const now = new Date();
   // Biggest EUR contribution first — matches the "share of net worth" bar's
   // own order, so the list and the bar always agree on rank.
-  const summaries = accountsSummary({
+  const allSummaries = accountsSummary({
     accounts,
     transactions: [...transactions, ...portfolio],
     fxRate: budget.fx_rate,
@@ -50,8 +52,23 @@ export default async function AccountsPage() {
     count: 6,
   }).sort((a, b) => b.eur - a.eur);
 
-  const totalEUR = summaries.reduce((s, x) => s + x.eur, 0);
-  const deltaEUR = summaries.reduce((s, x) => s + x.deltaEUR, 0);
+  // Closed accounts keep their history in the totals; only the lists drop them.
+  const summaries = allSummaries.filter((s) => !s.account.closed_on);
+  const closed = allSummaries.filter((s) => s.account.closed_on);
+  const totalEUR = allSummaries.reduce((s, x) => s + x.eur, 0);
+  const deltaEUR = allSummaries.reduce((s, x) => s + x.deltaEUR, 0);
+  const closedEUR = closed.reduce((s, x) => s + x.eur, 0);
+  const cash = Object.fromEntries(
+    summaries.map((s) => [
+      s.account.id,
+      accountBalanceNativeAt({
+        accountId: s.account.id,
+        date: '9999-12-31',
+        openingBalance: s.account.opening_balance,
+        transactions,
+      }),
+    ]),
+  );
 
   const colors: Record<string, string> = Object.fromEntries(
     accounts.map((a) => [a.id, colorFor(a.id)]),
@@ -136,9 +153,9 @@ export default async function AccountsPage() {
       <AccountsHero
         totalEUR={totalEUR}
         deltaEUR={deltaEUR}
-        accountCount={accounts.length}
-        eurCount={accounts.filter((a) => a.currency === 'EUR').length}
-        usdCount={accounts.filter((a) => a.currency === 'USD').length}
+        accountCount={summaries.length}
+        eurCount={summaries.filter((s) => s.account.currency === 'EUR').length}
+        usdCount={summaries.filter((s) => s.account.currency === 'USD').length}
         fxRate={budget.fx_rate}
         shares={shares}
         negatives={negatives}
@@ -155,8 +172,22 @@ export default async function AccountsPage() {
           colors={colors}
           shareLabels={shareLabels}
           fxRate={budget.fx_rate}
+          cash={cash}
         />
       </section>
+
+      {closed.length > 0 ? (
+        <ClosedAccounts
+          totalEUR={closedEUR}
+          accounts={closed.map((s) => ({
+            id: s.account.id,
+            name: s.account.name,
+            currency: s.account.currency,
+            native: s.native,
+            closedOn: s.account.closed_on!,
+          }))}
+        />
+      ) : null}
     </>
   );
 }

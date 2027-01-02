@@ -5,6 +5,7 @@ import { Button, Field, Input, Select } from '@/components/ui';
 import { TripField } from './TripField';
 import { SplitEditor, isBlankPart, newPart, type PartDraft } from './SplitEditor';
 import { splitRemainder, type SplitPart } from '@/lib/transactions/splits';
+import { openAccounts } from '@/lib/accounts/closed';
 import { pickDefaultAccount } from '@/lib/accounts/defaultAccount';
 import { isTravelCategory } from '@/lib/transactions/constants';
 import type { Account, Category, Currency, TxType } from '@/lib/supabase/types';
@@ -56,6 +57,8 @@ export function TransactionForm({
   onTransfer?: (input: TransferInput) => Promise<{ ok: true } | { ok: false; error: string }>;
   onCancel: () => void;
 }) {
+  // A closed account is only offered on an entry that is already on it.
+  const choices = openAccounts(accounts, defaults?.account_id);
   const todayISO = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(defaults?.date ?? todayISO);
   // "Refund" is a UI-only kind: it's stored as a negative expense, so it
@@ -64,7 +67,7 @@ export function TransactionForm({
   const [kind, setKind] = useState<TxType | 'refund'>(defaultIsRefund ? 'refund' : (defaults?.type ?? 'expense'));
   const type: TxType = kind === 'refund' ? 'expense' : kind;
   const [accountId, setAccountId] = useState<string>(
-    defaults?.account_id ?? pickDefaultAccount(accounts)?.id ?? '',
+    defaults?.account_id ?? pickDefaultAccount(choices)?.id ?? '',
   );
   const [category, setCategory] = useState<string>(defaults?.category ?? '');
   const [subcategory, setSubcategory] = useState<string>(defaults?.subcategory ?? '');
@@ -255,7 +258,7 @@ export function TransactionForm({
             <option value="" disabled>
               Pick an account
             </option>
-            {accounts.map((a) => (
+            {choices.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name} · {a.currency}
               </option>
@@ -270,7 +273,7 @@ export function TransactionForm({
             {({ id }) => (
               <Select id={id} value={toAccountId} onChange={(e) => setToAccountId(e.target.value)}>
                 <option value="">— balance adjustment only —</option>
-                {accounts
+                {choices
                   .filter((a) => a.id !== accountId)
                   .map((a) => (
                     <option key={a.id} value={a.id}>

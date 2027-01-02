@@ -1,5 +1,6 @@
 'use client';
 
+import { openAccounts } from '@/lib/accounts/closed';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Button, Checkbox, Field, Select } from '@/components/ui';
 import { TripField } from './TripField';
@@ -180,7 +181,7 @@ export function BulkEditModal({
                   <option value="" disabled>
                     Pick an account
                   </option>
-                  {accounts.map((a) => (
+                  {openAccounts(accounts).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name} · {a.currency}
                     </option>

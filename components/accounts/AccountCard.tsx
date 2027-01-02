@@ -25,7 +25,7 @@ export function AccountCard({
   shareLabel,
   fxRate,
   onEdit,
-  onDelete,
+  onClose,
 }: {
   summary: AccountSummary;
   color: string;
@@ -33,7 +33,7 @@ export function AccountCard({
   shareLabel: string;
   fxRate: number;
   onEdit: () => void;
-  onDelete: () => void;
+  onClose: () => void;
 }) {
   const { account, native, deltaNative, spark } = summary;
   const showEurLine = account.currency !== 'EUR';
@@ -122,10 +122,10 @@ export function AccountCard({
         </button>
         <button
           type="button"
-          onClick={onDelete}
-          className="rounded-full border border-out/45 bg-white/50 px-[15px] py-[9px] text-[13px] font-semibold text-out transition-colors duration-200 hover:bg-coral/[0.14]"
+          onClick={onClose}
+          className="rounded-full border border-white/90 bg-white/50 px-[15px] py-[9px] text-[13px] font-semibold text-ink-soft transition-colors duration-200 hover:bg-white"
         >
-          Delete
+          Close
         </button>
       </div>
     </div>

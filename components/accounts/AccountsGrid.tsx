@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button, Modal } from '@/components/ui';
 import { AccountForm } from './AccountForm';
+import { CloseAccountForm, type CloseChoice } from './CloseAccountForm';
 import {
+  closeAccountAction,
   createAccountAction,
   deleteAccountAction,
   updateAccountAction,
@@ -21,6 +23,7 @@ type Mode =
   | { kind: 'add' }
   | { kind: 'edit'; account: Account }
   | { kind: 'delete'; account: Account }
+  | { kind: 'close'; account: Account }
   | { kind: 'blocked'; account: Account; message: string };
 
 export function AccountsGrid({
@@ -29,6 +32,7 @@ export function AccountsGrid({
   colors,
   shareLabels,
   fxRate,
+  cash,
 }: {
   budgetId: string;
   summaries: AccountSummary[];
@@ -37,6 +41,8 @@ export function AccountsGrid({
   /** account.id → "X% of net worth" / "Overdraft · excluded from share" */
   shareLabels: Record<string, string>;
   fxRate: number;
+  /** account.id → balance from transactions alone (no portfolio value). */
+  cash: Record<string, number>;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
@@ -83,6 +89,15 @@ export function AccountsGrid({
     }
   }
 
+  async function handleClose(account: Account, choice: CloseChoice) {
+    const res = await closeAccountAction(account.id, choice);
+    if (res.ok) {
+      setMode({ kind: 'idle' });
+      router.refresh();
+    }
+    return res;
+  }
+
   return (
     <>
       <div className="flex flex-col gap-[11px]">
@@ -94,7 +109,7 @@ export function AccountsGrid({
             shareLabel={shareLabels[s.account.id] ?? ''}
             fxRate={fxRate}
             onEdit={() => setMode({ kind: 'edit', account: s.account })}
-            onDelete={() => setMode({ kind: 'delete', account: s.account })}
+            onClose={() => setMode({ kind: 'close', account: s.account })}
           />
         ))}
       </div>
@@ -147,6 +162,24 @@ export function AccountsGrid({
         </Modal>
       ) : null}
 
+      {mode.kind === 'close' ? (
+        <Modal
+          open={true}
+          onOpenChange={(o) => !o && setMode({ kind: 'idle' })}
+          title={`Close ${mode.account.name}?`}
+          description="Its transactions and past balances stay. You can reopen it at any time."
+        >
+          <CloseAccountForm
+            account={mode.account}
+            cash={cash[mode.account.id] ?? 0}
+            targets={summaries.map((s) => s.account).filter((a) => a.id !== mode.account.id)}
+            fxRate={fxRate}
+            onSubmit={(choice) => handleClose(mode.account, choice)}
+            onCancel={() => setMode({ kind: 'idle' })}
+          />
+        </Modal>
+      ) : null}
+
       {mode.kind === 'delete' ? (
         <Modal
           open={true}
@@ -194,6 +227,9 @@ export function AccountsGrid({
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setMode({ kind: 'idle' })}>
                 Close
+              </Button>
+              <Button variant="ghost" onClick={() => setMode({ kind: 'close', account: mode.account })}>
+                Close it instead
               </Button>
               <Link
                 href={`/transactions?account=${mode.account.id}`}

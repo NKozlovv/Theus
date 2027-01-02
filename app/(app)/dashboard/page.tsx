@@ -2,6 +2,7 @@ import { getOrCreateUserBudget } from '@/lib/data/budgets';
 import { listAccounts } from '@/lib/data/accounts';
 import { listTransactions } from '@/lib/data/transactions';
 import { listPortfolioRows } from '@/lib/data/portfolio';
+import { openAccounts } from '@/lib/accounts/closed';
 import { BalancePanel } from '@/components/dashboard/BalancePanel';
 import { SavingsRatePanel, type SavingsRateMonth } from '@/components/dashboard/SavingsRatePanel';
 import { CashFlowPanel } from '@/components/dashboard/CashFlowPanel';
@@ -94,7 +95,7 @@ export default async function DashboardPage() {
   // workingMonth: a balance is a current-moment figure), ranked fairly
   // across currencies, displayed in each account's own native currency.
   const today = isPast ? eomDateStr(year, 11) : dateToISO(now);
-  const accountFaces: AccountFaceData[] = [...accounts]
+  const accountFaces: AccountFaceData[] = openAccounts(accounts)
     .map((a) => ({
       account: a,
       eur: accountBalanceEURAt({ account: a, date: today, transactions: balanceTx, fxRate }),
@@ -128,7 +129,7 @@ export default async function DashboardPage() {
 
       <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.15fr)] items-stretch gap-5 max-[900px]:grid-cols-1">
         <BalancePanel
-          accountCount={accounts.length}
+          accountCount={openAccounts(accounts).length}
           totalBalance={balanceEUR}
           year={year}
           isPast={isPast}

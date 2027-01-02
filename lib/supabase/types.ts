@@ -44,6 +44,8 @@ export interface Account {
   currency: Currency;
   opening_balance: number;
   sort_order: number;
+  /** Null = open (docs/accounts-close-migration.sql). */
+  closed_on?: string | null;
 }
 
 export interface Category {

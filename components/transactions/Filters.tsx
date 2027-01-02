@@ -1,5 +1,6 @@
 'use client';
 
+import { openAccounts } from '@/lib/accounts/closed';
 import { useState } from 'react';
 import { FilterPill, Icon, OptionsList, useDismissable, type DropdownOption } from '@/components/ui';
 import { UNCATEGORISED } from '@/lib/transactions/constants';
@@ -125,7 +126,7 @@ export function Filters({
       <CapsuleSelect
         value={value.account}
         onChange={(v) => patch({ account: v })}
-        options={[{ value: 'All', label: 'All accounts' }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
+        options={[{ value: 'All', label: 'All accounts' }, ...openAccounts(accounts, value.account).map((a) => ({ value: a.id, label: a.name }))]}
       />
       <CapsuleSelect
         value={value.month}
