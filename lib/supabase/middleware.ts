@@ -15,6 +15,7 @@ const PROTECTED_PREFIXES = [
   '/members',
   '/import',
   '/coach',
+  '/wrapped',
 ];
 const AUTH_PATHS = ['/login', '/signup', '/reset'];
 

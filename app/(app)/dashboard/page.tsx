@@ -7,6 +7,9 @@ import { CashFlowPanel } from '@/components/dashboard/CashFlowPanel';
 import { SpendingMixPanel } from '@/components/dashboard/SpendingMixPanel';
 import { AccountFaceCards, type AccountFaceData } from '@/components/dashboard/AccountFaceCards';
 import { monthLong } from '@/lib/dashboard/period';
+import { WrappedCard } from '@/components/dashboard/WrappedCard';
+import { filledMonths, isWrappedReady } from '@/lib/wrapped/stats';
+import { todayInBerlin } from '@/lib/today';
 import { YearComparisonPanel } from '@/components/dashboard/YearComparisonPanel';
 import { getViewPeriod } from '@/lib/data/viewYear';
 import { projectionTarget } from '@/lib/viewPeriod';
@@ -107,8 +110,18 @@ export default async function DashboardPage() {
       native,
     }));
 
+  // The wrapped card: ready once the shown year is over and December is in;
+  // waiting from December until then.
+  const berlinToday = todayInBerlin(now);
+  const wrappedReady = isWrappedReady(allTx, year, berlinToday);
+  const wrappedWaiting = !wrappedReady && berlinToday >= `${year}-12-01`;
+
   return (
     <>
+      {wrappedReady || wrappedWaiting ? (
+        <WrappedCard year={year} ready={wrappedReady} filled={filledMonths(allTx, year)} />
+      ) : null}
+
       <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.15fr)] items-stretch gap-5 max-[900px]:grid-cols-1">
         <BalancePanel
           accountCount={accounts.length}

@@ -203,6 +203,12 @@ Active at the new app's `/`. Routes under `app/(app)/`:
   log; unlike the rest of this section it was built directly against
   v4 (`components/trips/*`, `lib/trips/*`), not ported from Sterling.
 
+- `/wrapped` — year-end story (added 2027-01). Outside the `(app)` group (full
+  screen, no nav). A year opens once it is over and its December has an income
+  or expense entry; Overview shows the locked / ready card. Figures:
+  `lib/wrapped/stats.ts` (tested); screens: `components/wrapped/*`. Animations
+  are entrance-only (§8i).
+
 Plus auth routes under `app/(auth)/` (login / signup / reset) on a
 split-screen layout. (`/styleguide` was deleted 2026-10-08 — it still
 showed the Sterling palette.)

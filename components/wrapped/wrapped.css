@@ -1,0 +1,34 @@
+/*
+ * Entrance animations for /wrapped. Each plays once and ends on the element's
+ * own style. Never make one loop (CLAUDE.md §8i).
+ */
+.wr-an { animation-duration: .8s; animation-delay: var(--d, 0s); animation-fill-mode: backwards; animation-timing-function: cubic-bezier(.2, .9, .25, 1); }
+.wr-rise { animation-name: wr-rise; }
+.wr-pop { animation-name: wr-pop; animation-timing-function: cubic-bezier(.2, 1.6, .4, 1); }
+.wr-drop { animation-name: wr-drop; animation-duration: 1s; animation-timing-function: cubic-bezier(.25, 1.45, .45, 1); }
+.wr-growy { animation-name: wr-growy; animation-timing-function: cubic-bezier(.2, 1.4, .4, 1); }
+.wr-growx { animation-name: wr-growx; animation-duration: 1s; transform-origin: left; }
+.wr-flip { animation-name: wr-flip; animation-duration: 1s; }
+.wr-slide { animation-name: wr-slide; }
+.wr-burst { animation-name: wr-burst; animation-duration: 1.6s; }
+.wr-slab { animation-name: wr-slab; animation-timing-function: cubic-bezier(.3, 1.5, .5, 1); }
+.wr-draw { animation-name: wr-draw; animation-duration: 2s; }
+.wr-fade { animation-name: wr-fade; }
+.wr-wipe { animation-name: wr-wipe; animation-duration: .95s; animation-timing-function: cubic-bezier(.7, 0, .25, 1); }
+
+@keyframes wr-rise { from { opacity: 0; transform: translateY(54px); } }
+@keyframes wr-pop { from { opacity: 0; transform: scale(.3) rotate(-10deg); } }
+@keyframes wr-drop { from { opacity: 0; transform: translateY(-320px) rotate(-18deg); } }
+@keyframes wr-growy { from { transform: scaleY(0); } }
+@keyframes wr-growx { from { transform: scaleX(0); } }
+@keyframes wr-flip { from { opacity: 0; transform: perspective(900px) rotateY(-100deg) translateY(60px); } }
+@keyframes wr-slide { from { opacity: 0; transform: translateX(-90px); } }
+@keyframes wr-burst { from { opacity: 0; transform: scale(0) rotate(-220deg); } }
+@keyframes wr-slab { from { opacity: 0; transform: translateY(-46px); } }
+@keyframes wr-draw { from { stroke-dashoffset: 1; } }
+@keyframes wr-fade { from { opacity: 0; } }
+@keyframes wr-wipe { from { transform: translateX(-170%) skewX(-18deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-an { animation: none; }
+}
